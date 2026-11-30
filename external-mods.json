@@ -3,5 +3,10 @@
     "repo": "stefanoginella/herdr-powertools",
     "path": "packages/agent-usage/mods/agent-usage",
     "commit": "cee06bd5f3b560de83ba3ab39388e63f1aee9799"
+  },
+  "spaces-sidebar": {
+    "repo": "stefanoginella/herdr-powertools",
+    "path": "packages/spaces-sidebar/mods/spaces-sidebar",
+    "commit": "cee06bd5f3b560de83ba3ab39388e63f1aee9799"
   }
 }

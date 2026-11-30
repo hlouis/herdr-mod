@@ -19,9 +19,11 @@ check it out into a worktree space, or review it in
 - A GitLab personal access token with the `api` scope, on GitLab.com or a
   self-managed instance.
 - [agents-menu](../agents-menu/): the layout's agents list.
-- [agent-usage](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/agent-usage)
-  from Herdr Power Tools: the usage widget above Spaces, and `cmd-shift-u`
-  for its dialog. Claude's weekly limit needs a statusline that writes
+- From [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools):
+  [spaces-sidebar](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/spaces-sidebar),
+  the Spaces list with folders and container buttons; and
+  [agent-usage](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/agent-usage),
+  the usage widget above Spaces, and `cmd-shift-u` for its dialog. Claude's weekly limit needs a statusline that writes
   `~/.claude/statusline/.usage-cache.json` (see its
   [usage guide](https://github.com/stefanoginella/herdr-powertools/blob/main/docs/usage.md)).
 - `git`, `curl`, `node` 18+.
@@ -37,7 +39,8 @@ cp layouts/glab.json layouts/glab.svg ~/.config/herdr-app/layouts/
 cp -R mods/glab mods/glab-tabs ~/.config/herdr-app/mods/
 cp -R ../agents-menu/mods/agents-menu ~/.config/herdr-app/mods/
 git clone --depth 1 https://github.com/stefanoginella/herdr-powertools /tmp/herdr-powertools
-cp -R /tmp/herdr-powertools/packages/agent-usage/mods/agent-usage ~/.config/herdr-app/mods/
+cp -R /tmp/herdr-powertools/packages/agent-usage/mods/agent-usage \
+  /tmp/herdr-powertools/packages/spaces-sidebar/mods/spaces-sidebar ~/.config/herdr-app/mods/
 # merge keys.json into ~/.config/herdr-app/keys.json
 herdr-app do layout.switch --name glab
 ```
