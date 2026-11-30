@@ -1,3 +1,6 @@
 {
-  "global": { "cmd-shift-m": "glab-tabs.mrs" }
+  "global": {
+    "cmd-shift-m": "glab-tabs.mrs",
+    "cmd-shift-u": "mod.open:agent-usage"
+  }
 }
