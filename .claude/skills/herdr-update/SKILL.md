@@ -1,11 +1,11 @@
 ---
 name: herdr-update
-description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查两边的版本和是否有新版，把上游内置 layout/mod 的改动合进本仓库里 clone 出来的副本并同步到本机 ~/.config/herdr-app，最后给用户一份面向用户的更新总结。用户说「herdr 更新了 / herdr-app 更新了，看一下 / herdr-core 有没有更新 / 这次更新了啥 / 合一下上游改动」时使用。
+description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查两边的版本和是否有新版，把上游内置 layout/mod 的改动合进本仓库里 clone 出来的副本并同步到本机 ~/.config/herdr-app，检查装在本机的外部 mod 有没有新版、展示改动并问用户要不要更新，最后给用户一份面向用户的更新总结。用户说「herdr 更新了 / herdr-app 更新了，看一下 / herdr-core 有没有更新 / 这次更新了啥 / 合一下上游改动 / 外部 mod 有没有更新」时使用。
 ---
 
 # herdr-update
 
-三步，按顺序做：查更新 → 合入上游改动并同步 → 给用户总结。
+四步，按顺序做：查更新 → 合入上游改动并同步 → 外部 mod → 给用户总结。
 
 ## 1. 查更新
 
@@ -45,11 +45,48 @@ description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查�
 
 上游 diff 没变化的 clone 也要更新 `cloned_from.version`，表示它已经和这个版本对过了。不提交，除非用户要求。
 
-## 3. 给用户总结
+## 3. 外部 mod
+
+外部 mod 是从别人仓库原样拷进 `~/.config/herdr-app/mods/` 的 mod，来源只记在本仓库的 `external-mods.json`：键是本机的 mod 名，`repo` 是 GitHub 的 `owner/name`，`path` 是仓库里的 mod 目录，`commit` 是本机那份拷自的提交。跟踪的是仓库默认分支。
+
+**分类。** 把 `~/.config/herdr-app/mods/` 下每个目录归到一类：
+
+- Herdr 自带：`~/.config/herdr-app/installed.json` 的键（`layout:` 开头的除外）。
+- 本仓库：`*/mods/*` 下有同名目录。
+- 外部：`external-mods.json` 里有。
+- 都不是：来源不明。列给用户，问来源；用户给了就补进 `external-mods.json`（`commit` 取和本机那份 `diff -r` 一致的提交），给不了就只报告。
+
+**查更新。** 对每个外部 mod，把它的仓库 clone 到 scratchpad（同一仓库只 clone 一次，`git clone --filter=blob:none`），然后：
+
+1. 本机改动：`git -C <clone> archive <commit> <path>` 解到临时目录，和本机 `mods/<name>/` 做 `diff -r -x jsconfig.json -x '*.d.ts' -x .cache`（这几个是 Herdr 往每个 mod 目录里写的，和 `sync.sh` 排除的一样）。有差异说明本机被改过，更新会覆盖掉，要在展示时写明。
+2. 上游改动：`git log --format='%h %ad %s' --date=short <commit>..HEAD -- <path>`。没有提交就是最新，下面跳过。
+3. 读 `git diff <commit> HEAD -- <path>`，连同仓库里这个 mod 的说明文档（README、RECIPE 或 docs 下对应的页）一起看懂改了什么。另外查一下仓库里这个 mod 旁边的 `keys.json` 有没有变化。
+
+**展示。** 每个有更新的 mod 一节：
+
+- 提交数和日期范围。
+- 用户能感觉到的变化，一句一条；零碎修复合成一句。
+- 新增的风险点单独列：第一次出现的联网（`fetch`、`http`）、新的 `exec` 命令、读写 mod 目录以外的文件。
+- 本机改动会被覆盖的，写明。
+- 新增或改动的快捷键。
+
+**询问。** 用 AskUserQuestion 让用户勾选要更新的 mod（multiSelect）。不问就不更新。
+
+**更新**选中的每个：
+
+```sh
+rsync -a --delete --exclude jsconfig.json --exclude '*.d.ts' --exclude .cache <clone>/<path>/ ~/.config/herdr-app/mods/<name>/
+herdr-app check ~/.config/herdr-app/mods/<name>
+```
+
+把 `external-mods.json` 里它的 `commit` 改成 clone 的 `HEAD`。快捷键有变化的，合进 `~/.config/herdr-app/keys.json` 和引用它的 folder 的 `keys.json`，覆盖已占用的键先问。最后 `herdr-app status` 的 `errors` 应为空。
+
+## 4. 给用户总结
 
 用中文，在对话里直接给，先结论后细节：
 
 - **版本**：app 和 core 各自从哪个版本到哪个版本，远端机器各在哪个版本。
 - **用户能感觉到的变化**：从 app changelog（`update-notes-cache.md` 里旧版本到新版本之间的各节）和 core 的 `CHANGELOG.md` 里挑，重要的放前面（带粗体标题的 New 条目、影响终端存活或日常操作的修复），零碎修复合成一句。和本仓库 mod 相关的 mod API 变化单独点出来，说明用没用上。
 - **本仓库合了什么**：每个 clone 合入了哪些上游改动，一句话一条，带上游的 issue 号。
+- **外部 mod**：更新了哪些、跳过了哪些，有没有来源不明的 mod。
 - **建议用户做的事**：比如远端机器升 core、旧终端关掉重开（看 `holders` 里 `current: false` 的），只列这次确实需要的。

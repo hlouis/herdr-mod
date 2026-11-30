@@ -25,6 +25,8 @@ people made") tells the agent how. Each folder's README has the manual steps.
   layouts/       a layout's JSON and preview (layouts only)
   mods/<mod>/    one folder per mod
   keys.json      the keys it expects, to merge into yours
+external-mods.json   mods from other repositories that a folder here uses:
+                     where each was copied from, and at which commit
 ```
 
 ## Develop
