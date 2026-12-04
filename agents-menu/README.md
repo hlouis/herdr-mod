@@ -8,12 +8,12 @@ Herdr's Agents list with a right-click menu on every agent and sub-agent row:
 - **Peek**: shows its terminal over the current tab.
 - **Kill…**: ends its program, after a confirm dialog.
 
-Everything else is Herdr's `agents` mod as it ships.
+Everything else is the agents part of Herdr's `sheet-side` mod as it ships.
 
 ## Requirements
 
-- The Herdr app. The mod is a copy of Herdr's `agents` mod (version in
-  `cloned_from` in `mod.json`); later changes to `agents` don't reach it.
+- The Herdr app. The mod is a copy of Herdr's `sheet-side` mod (version in
+  `cloned_from` in `mod.json`); later changes to `sheet-side` don't reach it.
 
 ## Install
 
@@ -22,12 +22,14 @@ cp -R mods/agents-menu ~/.config/herdr-app/mods/
 ```
 
 Then, in your own layout (Herdr's are read-only: `layout.clone` one first),
-point the agents block at it: `"content": { "mod": "agents-menu" }`.
+point the agents block at it:
+`"content": { "mod": "agents-menu", "props": { "part": "agents" } }`.
 The [glab](../glab/) layout already does.
 
 ## Built from
 
-`mods/agents-menu/main.js` is the cloned `agents` mod; it hooks
-`on_mouse_down("right")` onto the rows. `menu.js` draws the menu: the mod opens
-a copy of itself as a popup with props `{ agentMenu: address }`, as the sort
-menu does with `{ sortMenu: true }`. Kill goes through Herdr's `confirm` mod.
+The mod is the cloned `sheet-side`; only its agents part is used. `agents.js`
+hooks `on_mouse_down("right")` onto the agent, helper and rail rows. `menu.js`
+draws the menu: the mod opens a copy of itself as a popup with props
+`{ agentMenu: address }`, as `sheet-side` does with `{ menu }` for its own
+menus. Kill goes through Herdr's `confirm` mod.

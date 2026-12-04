@@ -1,33 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
-  <rect width="320" height="200" fill="#f4f3f1"/>
-  <!-- sidebar: spaces and agents -->
-  <rect width="64" height="200" fill="#ecebe8"/>
-  <g fill="#c9c7c2">
-    <rect x="8" y="14" width="40" height="5" rx="2"/>
-    <rect x="8" y="30" width="8" height="8" rx="2" fill="#22a99a"/><rect x="20" y="32" width="30" height="4" rx="2"/>
-    <rect x="8" y="44" width="8" height="8" rx="2" fill="#e3814f"/><rect x="20" y="46" width="26" height="4" rx="2"/>
-    <rect x="8" y="58" width="8" height="8" rx="2" fill="#5b8def"/><rect x="20" y="60" width="32" height="4" rx="2"/>
-    <rect x="8" y="104" width="30" height="4" rx="2"/>
-    <rect x="8" y="116" width="44" height="4" rx="2"/><rect x="8" y="128" width="38" height="4" rx="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 92">
+  <!-- Herdr's main preview (mods/sheet-tabs/preview.svg) with the MR panel on the right. -->
+  <rect width="144" height="92" rx="8" fill="black"/>
+  <rect width="144" height="92" rx="8" fill="white" opacity=".11"/>
+  <path fill="white" opacity=".18" d="M46 16V8a4 4 0 0 1 4-4h21a4 4 0 0 1 4 4v8h57a6 6 0 0 1 6 6v56a6 6 0 0 1-6 6H40a6 6 0 0 1-6-6V22a6 6 0 0 1 6-6z"/>
+  <path fill="none" stroke="black" opacity=".45" d="M96 16v68"/>
+  <g fill="white" opacity=".5">
+    <rect x="6" y="6" width="23" height="6" rx="2"/>
+    <path d="M8 21h16v2H8zm0 7h18v2H8zm0 7h13v2H8zm0 13h16v2H8zm0 7h18v2H8zm0 7h12v2H8zM51 9h18v2H51zm29 0h10v2H80zm33 0h6v2h-6zm9 0h6v2h-6zm9 0h6v2h-6zM42 23h26v2H42zm68 0h20v2h-20z"/>
   </g>
-  <!-- tab bar, with the MRs button lit -->
-  <rect x="64" width="256" height="18" fill="#ecebe8"/>
-  <rect x="70" y="4" width="34" height="10" rx="3" fill="#ffffff"/>
-  <rect x="290" y="4" width="24" height="10" rx="3" fill="#dcdad5"/>
-  <!-- terminal -->
-  <rect x="70" y="24" width="150" height="168" rx="5" fill="#ffffff" stroke="#dcdad5"/>
-  <g fill="#c9c7c2"><rect x="78" y="34" width="90" height="4" rx="2"/><rect x="78" y="44" width="120" height="4" rx="2"/><rect x="78" y="54" width="70" height="4" rx="2"/></g>
-  <!-- the MR panel -->
-  <rect x="226" y="24" width="88" height="168" rx="5" fill="#ffffff" stroke="#dcdad5"/>
-  <path d="M236 30l2 6 2-6 2 6h2l-6 4-6-4h2z" fill="#FC6D26"/>
-  <rect x="248" y="32" width="40" height="4" rx="2" fill="#9a978f"/>
-  <line x1="226" y1="44" x2="314" y2="44" stroke="#dcdad5"/>
-  <g>
-    <circle cx="236" cy="56" r="3" fill="none" stroke="#3fae6a" stroke-width="1.5"/><rect x="243" y="54" width="60" height="4" rx="2" fill="#6b6964"/>
-    <rect x="243" y="62" width="6" height="6" rx="1.5" fill="#8b7cf6"/><rect x="252" y="63" width="30" height="3" rx="1.5" fill="#c9c7c2"/>
-    <circle cx="236" cy="80" r="3" fill="none" stroke="#3fae6a" stroke-width="1.5"/><rect x="243" y="78" width="52" height="4" rx="2" fill="#6b6964"/>
-    <rect x="243" y="86" width="6" height="6" rx="1.5" fill="#22a99a"/><rect x="252" y="87" width="34" height="3" rx="1.5" fill="#c9c7c2"/>
-    <circle cx="236" cy="104" r="3" fill="none" stroke="#e05555" stroke-width="1.5"/><rect x="243" y="102" width="56" height="4" rx="2" fill="#6b6964"/>
-    <rect x="243" y="110" width="6" height="6" rx="1.5" fill="#e3814f"/><rect x="252" y="111" width="26" height="3" rx="1.5" fill="#c9c7c2"/>
+  <path fill="#FC6D26" d="M101 21l1.5 4 1.5-4 1.5 4h1.5l-4.5 3.2-4.5-3.2h1.5z"/>
+  <path fill="white" opacity=".28" d="M43 32h35v2H43zm0 6h29v2H43zm0 6h37v2H43zm0 6h24v2H43z"/>
+  <g fill="white" opacity=".28">
+    <path d="M106 34h26v2h-26zm0 5h16v1.5h-16zm0 8h22v2h-22zm0 5h14v1.5h-14zm0 8h25v2h-25zm0 5h17v1.5h-17z"/>
+  </g>
+  <g fill="none" stroke-width="1.2">
+    <circle cx="102" cy="35" r="2" stroke="#3fae6a"/>
+    <circle cx="102" cy="48" r="2" stroke="#3fae6a"/>
+    <circle cx="102" cy="61" r="2" stroke="#e05555"/>
   </g>
 </svg>

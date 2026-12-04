@@ -401,8 +401,8 @@ export default class Glab extends View {
     this.rescanIfChanged(cx);
     const mrs = this.visibleMrs();
     if (!this.detail && !mrs.some((mr) => mr.url === this.sel)) this.sel = mrs[0]?.url ?? null;
-    return v_flex().id("glab").size_full().min_h(0).rounded(10).overflow_hidden()
-      .bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    // Drawn bare, like the layout's Files and Changes: the panel sits inside the sheet.
+    return v_flex().id("glab").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .on_mouse_down("left", () => { if (!this.searching) this.handle.focus(); })
       .on_key_down((e, cx) => this.key(e, cx))
@@ -417,9 +417,9 @@ export default class Glab extends View {
 
   header(t, d) {
     const total = d.mrs.length;
-    return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+    return h_flex().h(32).flex_none().px(14).gap(8).items_center().text_size(12.5)
       .child(image("mods/glab/gitlab.svg").size(16).flex_none())
-      .child(div().font_semibold().child("Merge requests"))
+      .child(div().font_medium().child("Merge requests"))
       .when(total > 0, (el) => el.child(chip(t, String(total))))
       .child(div().flex_1())
       .when(Boolean(this.conn), (el) => el

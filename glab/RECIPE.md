@@ -15,15 +15,16 @@ token, no CLI needed.
 
 ## What you see
 
-The `glab` layout is Herdr's `main` layout with two changes: the tab bar has an
-**MRs** button after Files and Changes (git-pull-request icon, 14px), and the
-right panel (368px, 280 to 900) has a third child, the MR panel.
+The `glab` layout is Herdr's `main` layout with these changes: the tab bar has
+an **MRs** button after Files and Changes (git-pull-request icon, 14px), the
+right panel (368px, 280 to 900) has a third child, the MR panel, and the
+sidebar shows agent-usage, spaces-sidebar and agents-menu (see Built from).
 
-The panel is a card like Changes: 10px corners, `background` fill, 1px
-`border`, 13px text.
+The panel is drawn bare inside the sheet, like Files and Changes: no frame of
+its own, 13px text.
 
-- **Header**, 42px, 14px side padding: the GitLab tanuki in `#FC6D26` (16px),
-  "Merge requests" semibold, a count chip (10px text, 1px `border`, 4px
+- **Header**, 32px, 14px side padding, 12.5px text: the GitLab tanuki in
+  `#FC6D26` (16px), "Merge requests" medium, a count chip (10px text, 1px `border`, 4px
   corners), then icon buttons (14px icon, 3px padding, `dim`, `hover` fill,
   tooltips): search, open from clipboard, refresh (tinted `working` while
   fetching), settings (gear). Not connected: only the gear.
@@ -120,14 +121,18 @@ The panel is a card like Changes: 10px corners, `background` fill, 1px
 
 ## Built from
 
-- `layouts/glab.json`: a clone of `main` (`layout.clone`) whose `tabs` block
-  shows `glab-tabs` and whose `panel-body` stack gets
+- `layouts/glab.json`: a clone of `main`. Its `tabs` block shows `glab-tabs`;
+  `spaces` shows `spaces-sidebar`; `agents` shows `agents-menu` with
+  `{ "part": "agents" }`; a 62px `usage` block above `sidebar-lists` shows
+  `agent-usage` with `{ "role": "side" }`; the `panel-body` stack gets
   `{ "id": "glab", "content": { "mod": "glab" } }`. Root `preview` is
   `layouts/glab.svg`.
-- `mods/glab-tabs`: a clone of the shipped `tabs` (`mod.clone`). It adds the
-  MRs panel button (always offered, whatever `workspace.panels` says), a
-  `toggle(id)` the buttons share, and a `nextCommand` loop that toggles the MR
-  panel on `mrs`. Its `mod.json` puts `glab-tabs.mrs` in the command palette.
+- `mods/glab-tabs`: a clone of the shipped `sheet-tabs` (`mod.clone`). It adds
+  the MRs panel button (always offered, whatever `workspace.panels` says, and
+  counted in the room the panel buttons take), and a `nextCommand` loop that
+  toggles the MR panel on `mrs` through the same `choosePanel` as the buttons,
+  so each space remembers it. Its `mod.json` puts `glab-tabs.mrs` in the
+  command palette.
 - `mods/glab` (`mod.json`: `place: none`, `focusable: true`):
   - `main.js`: state, refresh, keys, page switching.
   - `list.js`, `detail.js`, `settings.js`: the three pages.
@@ -179,7 +184,7 @@ The panel is a card like Changes: 10px corners, `background` fill, 1px
   one GitLab at a time; 50 MRs a page per list (paged through); threads come
   20 at a time with 20 notes each.
 - The cloned layout and tab bar don't follow Herdr's updates to `main` and
-  `tabs`.
+  `sheet-tabs`.
 - `herdr-app shot` returns the last frame: when the window is covered, Herdr
   draws nothing new and the shot is stale.
 
