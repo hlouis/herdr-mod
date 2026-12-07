@@ -2,12 +2,12 @@
   "agent-usage": {
     "repo": "stefanoginella/herdr-powertools",
     "path": "packages/agent-usage/mods/agent-usage",
-    "commit": "07e740b266ac55e13d1ef60f1a5fb3d9df64bcad",
+    "commit": "78672204bd339392a99c03a5f1668bda1a08e0b5",
     "patch": "patches/agent-usage.patch"
   },
   "spaces-sidebar": {
     "repo": "stefanoginella/herdr-powertools",
     "path": "packages/spaces-sidebar/mods/spaces-sidebar",
-    "commit": "07e740b266ac55e13d1ef60f1a5fb3d9df64bcad"
+    "commit": "78672204bd339392a99c03a5f1668bda1a08e0b5"
   }
 }

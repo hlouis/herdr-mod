@@ -1,7 +1,7 @@
 diff -ru a/collect.mjs b/collect.mjs
---- a/collect.mjs	2026-12-07 11:09:15
-+++ b/collect.mjs	2026-12-07 11:09:15
-@@ -29,7 +29,9 @@
+--- a/collect.mjs	2026-12-07 11:27:08
++++ b/collect.mjs	2026-12-07 11:27:08
+@@ -35,7 +35,9 @@
  //             (resets of the limit inside the window) and earlier weeks; codex: the newest
  //             rate_limits (primary, secondary, plan) and, for its weekly window, the reading, the
  //             hourly trail, recent samples and its restarts (week: { pct, resets, trail, samples, restarts },
@@ -12,7 +12,7 @@ diff -ru a/collect.mjs b/collect.mjs
  //   top       the TOP_MOST biggest sessions by tokens of the last TOP_DAYS, both agents
  //   recent    what each project spent in the last 60 and 15 minutes (replies, tokens, cost)
  //   older     Claude Code's own daily counts from before the first transcript
-@@ -49,6 +51,7 @@
+@@ -56,6 +58,7 @@
  const CODEX_JITTER_MS = 3 * 3600000;
  const CODEX_WEEK_MIN = 10080;
  const CODEX_SAMPLE_MS = 90 * 60000; // Recent weekly readings for pace.js burn().
@@ -20,7 +20,139 @@ diff -ru a/collect.mjs b/collect.mjs
  const PUNCH_DAYS = 28; // `punch`: this many full days before today, and today
  const RECENT_MS = 60 * 60000; // `recent`: the projects with a reply this recent
  const RECENT_SHORT_MS = 15 * 60000;
-@@ -883,6 +886,43 @@
+@@ -279,8 +282,14 @@
+   });
+ }
+ 
+-// The first top-level cwd in a transcript.
+-function firstCwd(file) {
++// Where a Claude transcript line ran: { cwd, branch } (branch null when not in a git repo), or null.
++function headOf(o) {
++  if (!o || typeof o.cwd !== 'string' || !o.cwd) return null;
++  return { cwd: o.cwd, branch: typeof o.gitBranch === 'string' && o.gitBranch ? o.gitBranch : null };
++}
++
++// The head (headOf) of the first top-level line with a cwd in a transcript.
++function firstHead(file) {
+   let fd;
+   try { fd = fs.openSync(file, 'r'); } catch { return null; }
+   try {
+@@ -288,7 +297,7 @@
+     let pending = [];
+     let read = 0;
+     const look = (s) => {
+-      try { const o = JSON.parse(s); return o && typeof o.cwd === 'string' && o.cwd ? o.cwd : null; } catch { return null; }
++      try { return headOf(JSON.parse(s)); } catch { return null; }
+     };
+     while (read < HEAD_MOST) {
+       const n = fs.readSync(fd, buf, 0, buf.length, null);
+@@ -357,7 +366,7 @@
+ //   - without state, everything is copied on every run.
+ // Every docker child has a timeout and is killed after it.
+ 
+-const CACHE_FMT = 1; // bump when what is kept per file changes
++const CACHE_FMT = 2; // bump when what is kept per file changes
+ const AIC = '/home/vscode/.aic-sessions/tool-homes';
+ 
+ // The program that is docker and its first arguments: HERDR_USAGE_DOCKER (see the header), else `docker`.
+@@ -465,14 +474,14 @@
+   }
+ }
+ 
+-// The first top-level cwd in a transcript held in memory (as firstCwd does on a file).
+-function firstCwdBuf(buf) {
++// The first head in a transcript held in memory (as firstHead does on a file).
++function firstHeadBuf(buf) {
+   const end = Math.min(buf.length, HEAD_MOST);
+   let s = 0;
+   while (s < end) {
+     let nl = buf.indexOf(10, s);
+     if (nl < 0 || nl > end) nl = end;
+-    try { const o = JSON.parse(buf.toString('utf8', s, nl)); if (o && typeof o.cwd === 'string' && o.cwd) return o.cwd; } catch {}
++    try { const h = headOf(JSON.parse(buf.toString('utf8', s, nl))); if (h) return h; } catch {}
+     s = nl + 1;
+   }
+   return null;
+@@ -488,7 +497,7 @@
+   if (agent === 'claude') {
+     if (o.type === 'assistant') {
+       const m = o.message && typeof o.message === 'object' ? { id: o.message.id, model: o.message.model, usage: o.message.usage } : o.message;
+-      return JSON.stringify({ type: o.type, timestamp: o.timestamp, cwd: o.cwd, sessionId: o.sessionId, isSidechain: o.isSidechain, requestId: o.requestId, uuid: o.uuid, message: m });
++      return JSON.stringify({ type: o.type, timestamp: o.timestamp, cwd: o.cwd, gitBranch: o.gitBranch, sessionId: o.sessionId, isSidechain: o.isSidechain, requestId: o.requestId, uuid: o.uuid, message: m });
+     }
+     if (o.type === 'cost-state') return text;
+     if (o.type === 'ai-title') return JSON.stringify({ type: o.type, aiTitle: o.aiTitle, sessionId: o.sessionId });
+@@ -496,7 +505,7 @@
+   }
+   if (o.type === 'session_meta' && p) {
+     const keep = {};
+-    for (const k of ['id', 'session_id', 'cwd', 'source', 'thread_source', 'forked_from_id', 'model']) if (k in p) keep[k] = p[k];
++    for (const k of ['id', 'session_id', 'cwd', 'git', 'source', 'thread_source', 'forked_from_id', 'model']) if (k in p) keep[k] = p[k];
+     return JSON.stringify({ timestamp: o.timestamp, type: o.type, payload: keep });
+   }
+   if (o.type === 'turn_context' && p) return JSON.stringify({ timestamp: o.timestamp, type: o.type, payload: { model: p.model } });
+@@ -508,7 +517,7 @@
+   const needles = (agent === 'claude' ? CLAUDE_NEEDLES : CODEX_NEEDLES).map((n) => Buffer.from(n));
+   const lines = [];
+   matchLines(content, needles, (s, e) => lines.push(slim(agent, content.toString('utf8', s, e))));
+-  return { size, mtime, cwd: agent === 'claude' ? firstCwdBuf(content) : null, lines };
++  return { size, mtime, head: agent === 'claude' ? firstHeadBuf(content) : null, lines };
+ }
+ 
+ // Copies a folder out of a container. → Map(rel -> entry) or throws.
+@@ -700,7 +709,7 @@
+     this.lines = 0;
+     this.claude = new Map(); // file -> state
+     this.codex = new Map();
+-    this.heads = new Map(); // file -> its first cwd, for files that are not on this disk
++    this.heads = new Map(); // file -> its first head, for files that are not on this disk
+   }
+ 
+   line(src, file, s) {
+@@ -719,7 +728,7 @@
+       const rel = path.relative(root, file).split(path.sep);
+       // <projdir>/<session>.jsonl, or <projdir>/<session>/subagents/agent-*.jsonl
+       const session = rel.length >= 3 ? rel[1] : path.basename(file, '.jsonl');
+-      st = { src, file, projdir: path.join(root, rel[0]), session, sub: rel.length >= 3, msgs: new Map(), costs: [], cwd: null, title: null, maxTs: -Infinity };
++      st = { src, file, projdir: path.join(root, rel[0]), session, sub: rel.length >= 3, msgs: new Map(), costs: [], head: null, title: null, maxTs: -Infinity };
+       this.claude.set(file, st);
+     }
+     return st;
+@@ -746,7 +755,7 @@
+     const cw = num(u.cache_creation_input_tokens);
+     const split = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : null;
+     const cw1h = split ? Math.min(cw, num(split.ephemeral_1h_input_tokens)) : 0;
+-    if (st.cwd === null && typeof o.cwd === 'string' && o.cwd) st.cwd = o.cwd;
++    if (st.head === null) st.head = headOf(o);
+     if (ts > st.maxTs) st.maxTs = ts;
+     st.msgs.set(id, {
+       id, ts, model, sub: st.sub || o.isSidechain === true,
+@@ -807,6 +816,24 @@
+   return m && !/^[a-z]:$/i.test(m[1]) ? m[1] + (m[2] || '') : p; // not C:\.claude\worktrees\x, as not /.claude/worktrees/x
+ }
+ 
++// A worktree kept beside its repo, <dir>/<repo>-<branch with '/' as '-'>, maps to <dir>/<repo>.
++// Host paths only: <dir>/<repo> must be a main checkout on this disk (its .git a folder), and the
++// worktree must not be one, so a repo whose name only happens to end in its branch stays itself.
++// The worktree itself may be gone: its sessions still count for the repo.
++function siblingWorktree(p, branch) {
++  if (!branch) return p;
++  const tag = '-' + branch.replace(/\//g, '-');
++  const segs = p.split('/');
++  for (let i = segs.length - 1; i > 0; i--) {
++    const s = segs[i];
++    if (s.length <= tag.length || !s.endsWith(tag)) continue;
++    const wt = segs.slice(0, i + 1).join('/');
++    const repo = [...segs.slice(0, i), s.slice(0, -tag.length)].join('/');
++    if (isDir(path.join(repo, '.git')) && !isDir(path.join(wt, '.git'))) return [repo, ...segs.slice(i + 1)].join('/');
++  }
++  return p;
++}
++
+ function decodeProjdir(dir) {
+   // Lossy: Claude Code writes every '/', '.' and '_' as '-'. Used only when no transcript says its cwd.
+   return path.basename(dir).replace(/-/g, '/') || '/';
+@@ -894,6 +921,43 @@
  // not the account's.
  const codexOwnLimit = (rl) => (typeof rl.limit_name === 'string' && rl.limit_name !== '') || (typeof rl.limit_id === 'string' && rl.limit_id !== 'codex');
  
@@ -64,7 +196,7 @@ diff -ru a/collect.mjs b/collect.mjs
  // The earlier weeks of a limit, newest first, from { resets: trail }: the highest reading each reached.
  function earlierWeeks(weeks, current) {
    return Object.keys(weeks).sort((a, b) => Number(a) - Number(b)).filter((k) => k !== current && Array.isArray(weeks[k])).reverse().map((k) => ({
-@@ -904,7 +944,8 @@
+@@ -915,7 +979,8 @@
    return earlierWeeks(prior, current);
  }
  
@@ -74,7 +206,42 @@ diff -ru a/collect.mjs b/collect.mjs
    const today = localParts(now).d;
    const hourlyFrom = dayShift(today, -(HOURLY_DAYS - 1));
    const wt = herdrWorktrees(home);
-@@ -1162,7 +1203,8 @@
+@@ -982,13 +1047,14 @@
+ 
+   const raws = [];
+   for (const s of sessions.values()) {
+-    const head = (st) => (col.heads.has(st.file) ? col.heads.get(st.file) : firstCwd(st.file));
+-    let cwd = s.main ? head(s.main) : null;
+-    if (!cwd) for (const st of s.subs) { cwd = head(st); if (cwd) break; }
+-    if (!cwd) cwd = (s.main && s.main.cwd) || (s.subs.find((x) => x.cwd) || {}).cwd || decodeProjdir(s.projdir);
+-    s.raw = cwd;
++    const first = (st) => (col.heads.has(st.file) ? col.heads.get(st.file) : firstHead(st.file));
++    let h = s.main ? first(s.main) : null;
++    if (!h) for (const st of s.subs) { h = first(st); if (h) break; }
++    if (!h) h = (s.main && s.main.head) || (s.subs.find((x) => x.head) || {}).head || { cwd: decodeProjdir(s.projdir), branch: null };
++    const host = s.src.where === 'host';
++    s.raw = host ? siblingWorktree(h.cwd, h.branch) : h.cwd;
+     s.title = (s.main && s.main.title) || (s.subs.find((x) => x.title) || {}).title || null;
+-    if (s.src.where === 'host') raws.push({ path: cwd, where: s.src.where });
++    if (host) raws.push({ path: s.raw, where: s.src.where });
+   }
+ 
+   // --- Codex: one copy of each event, the earliest (a forked thread replays its parent's)
+@@ -1000,8 +1066,11 @@
+   }
+   for (const st of xfiles) {
+     const cwd = st.meta && typeof st.meta.cwd === 'string' && st.meta.cwd ? st.meta.cwd : null;
+-    st.raw = cwd || '/';
+-    if (cwd && st.src.where === 'host') raws.push({ path: cwd, where: st.src.where });
++    const git = st.meta && st.meta.git && typeof st.meta.git === 'object' ? st.meta.git : null;
++    const branch = git && typeof git.branch === 'string' && git.branch ? git.branch : null;
++    const host = st.src.where === 'host';
++    st.raw = cwd ? (host ? siblingWorktree(cwd, branch) : cwd) : '/';
++    if (cwd && host) raws.push({ path: st.raw, where: st.src.where });
+   }
+ 
+   const mapProject = projectMapper(raws, wt);
+@@ -1179,7 +1248,8 @@
    // --- Codex limits: the newest event carrying them, replays of other files' events left out, and
    // copies of another thread's history (CODEX_BURST_MS) and a model's own limits too.
    // Every reading of the weekly window, grouped by its reset (codexWindows), is that window's
@@ -84,7 +251,7 @@ diff -ru a/collect.mjs b/collect.mjs
    let codexLimits = null;
    const codexWindows = [];
    {
-@@ -1177,8 +1219,10 @@
+@@ -1194,8 +1264,10 @@
        const near = (j) => j >= 0 && j < a.length && Math.abs(a[j].ts - l.ts) <= CODEX_BURST_MS;
        l.copy = near(i - 1) || near(i + 1);
      });
@@ -97,7 +264,7 @@ diff -ru a/collect.mjs b/collect.mjs
        if (!newest || l.ts > newest.ts) newest = l;
        const w = [l.rl.primary, l.rl.secondary].find((x) => x && typeof x === 'object' && x.window_minutes === CODEX_WEEK_MIN && typeof x.used_percent === 'number' && typeof x.resets_at === 'number');
        if (w) weekly.push([l.ts, w.used_percent, w.resets_at * 1000]);
-@@ -1540,6 +1584,7 @@
+@@ -1598,6 +1670,7 @@
    const col = new Collector();
    const useRg = opt.rg && hasRg();
    const containers = opt.devcontainers ? readContainers(stateDir, opt.dockerTimeout) : null; // runs while the host is scanned
@@ -105,7 +272,13 @@ diff -ru a/collect.mjs b/collect.mjs
    if (useRg) {
      const owner = (file) => sources.find((s) => s.roots.some((r) => file.startsWith(r + path.sep)));
      const run = (agent, needles) => {
-@@ -1571,7 +1616,7 @@
+@@ -1624,12 +1697,12 @@
+     sources.push(s);
+     for (const f of s.files) {
+       const e = s.data.get(f);
+-      if (s.agent === 'claude') col.heads.set(f, e.cwd);
++      if (s.agent === 'claude') col.heads.set(f, e.head);
+       for (const line of e.lines) col.line(s, f, line);
      }
    }
  
@@ -114,9 +287,45 @@ diff -ru a/collect.mjs b/collect.mjs
    const limits = claudeLimits(home);
    const codex = res.codexLimits;
    if (codex) codex.weeks = earlierCodexWeeks(Object.fromEntries(res.codexWindows.slice(-TRAIL_WEEKS).map((w) => [String(w.resets), w.trail])), codex.week ? String(res.codexWindows.find((w) => w.current).resets) : null);
+diff -ru a/collect.test.mjs b/collect.test.mjs
+--- a/collect.test.mjs	2026-12-07 11:27:08
++++ b/collect.test.mjs	2026-12-07 11:27:08
+@@ -530,6 +530,32 @@
+   assert.equal(JSON.parse(fs.readFileSync(hfile, 'utf8')).rows.length, kept.rows.length);
+ });
+ 
++test('projects: a worktree beside its repo, named <repo>-<branch>, goes on the repo', () => {
++  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-home-'));
++  const code = path.join(home, 'code');
++  fs.mkdirSync(path.join(code, 'app', '.git'), { recursive: true }); // main checkout
++  fs.mkdirSync(path.join(code, 'web-main', '.git'), { recursive: true }); // a repo whose name ends in its branch
++  fs.mkdirSync(path.join(code, 'web', '.git'), { recursive: true });
++  const P = path.join(home, '.claude', 'projects');
++  const claude = (s, cwd, branch, id) => put(path.join(P, s, `${s}.jsonl`), jl(
++    { type: 'user', cwd, gitBranch: branch, sessionId: s, timestamp: '2026-11-24T08:59:00Z' },
++    asst(s, id, '2026-11-24T09:00:00Z', 'claude-opus-5-5', M.m1, { cwd }),
++  ));
++  claude('s1', path.join(code, 'app-fix-7-login'), 'fix/7-login', 'w1'); // worktree removed since
++  claude('s2', path.join(code, 'app-fix-7-login', 'client'), 'fix/7-login', 'w2');
++  claude('s3', path.join(code, 'web-main'), 'main', 'w3');
++  claude('s4', path.join(code, 'app-other'), 'fix/7-login', 'w4');
++  put(path.join(home, '.codex', 'sessions', '2026', '11', '24', 'rollout-X.jsonl'), jl(
++    { timestamp: '2026-11-24T09:00:00Z', type: 'session_meta', payload: { id: 'X', session_id: 'X', cwd: path.join(code, 'app-feat-9'), git: { branch: 'feat-9' }, source: 'cli' } },
++    { timestamp: '2026-11-24T09:00:00Z', type: 'turn_context', payload: { model: 'gpt-x' } },
++    tokenCount('2026-11-24T09:01:00Z', 110, { input_tokens: 100, cached_input_tokens: 0, output_tokens: 10, total_tokens: 110 }),
++  ));
++  const doc = run(home, ['--no-state']);
++  const by = (agent) => [...new Set(pick(doc.rows, { agent }).map((r) => r.project))].sort();
++  assert.deepEqual(by('claude'), [path.join(code, 'app'), path.join(code, 'app', 'client'), path.join(code, 'app-other'), path.join(code, 'web-main')].sort());
++  assert.deepEqual(by('codex'), [path.join(code, 'app')]);
++});
++
+ test('Claude cost: session cost spread by weight, rate elsewhere, null without one', () => {
+   const opus = (...ids) => ids.reduce((a, id) => a + weight(M[id]), 0);
+   // own cost per session: S1 1.0 (largest cost-state), S3 0.01, S4 1.0, S5 1.5 - 1.0
 diff -ru a/main.js b/main.js
---- a/main.js	2026-12-07 11:09:15
-+++ b/main.js	2026-12-07 11:09:15
+--- a/main.js	2026-12-07 11:27:08
++++ b/main.js	2026-12-07 11:27:08
 @@ -35,7 +35,7 @@
  import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
  import { v_flex, h_flex, ScrollHandle } from "gpui-base";
@@ -126,7 +335,7 @@ diff -ru a/main.js b/main.js
  import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt } from "./pace.js";
  import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
  import Glance, { agentIcon, publishLimits } from "./glance.js";
-@@ -43,7 +43,7 @@
+@@ -44,7 +44,7 @@
  
  const HERE = () => `${appHome()}/mods/agent-usage`;
  const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
@@ -135,7 +344,7 @@ diff -ru a/main.js b/main.js
  const collectDevcontainers = () => shared("agent-usage.collectDevcontainers") !== false;
  const SETTINGS_MOD = "powertools-settings";
  const SPINNER = "mods/workspace-chrome/spinner.svg";
-@@ -524,7 +524,7 @@
+@@ -534,7 +534,7 @@
      return colors;
    }
  
@@ -144,7 +353,7 @@ diff -ru a/main.js b/main.js
  
    // The project shown brighter than the rest: the one under the pointer, else the filter.
    lit() { return this.hoverProject ?? this.filter; }
-@@ -533,7 +533,7 @@
+@@ -543,7 +543,7 @@
    isLit(key) {
      const hl = this.lit();
      if (!hl) return true;
@@ -153,7 +362,7 @@ diff -ru a/main.js b/main.js
      return key === hl;
    }
  
-@@ -555,6 +555,7 @@
+@@ -565,6 +565,7 @@
    flipNames() { setShared("names.hidden", !this.hidden()); }
    name(key) {
      if (key === SCRATCH_KEY) return "Other folders";
@@ -161,7 +370,7 @@ diff -ru a/main.js b/main.js
      const real = this.snap?.projects?.[key]?.name ?? "";
      return this.hidden() ? alias.project(real) : real;
    }
-@@ -780,14 +781,16 @@
+@@ -791,14 +792,16 @@
      let at = 0;
      const segs = [];
      if (r.week && r.view?.pts) {
@@ -180,7 +389,7 @@ diff -ru a/main.js b/main.js
      } else segs.push([undefined, b.pct]);
      segs.forEach(([k, v], i) => {
        const w0 = x(at), w1 = x(at + v);
-@@ -1068,11 +1071,11 @@
+@@ -1079,11 +1082,11 @@
      }
      // Used so far, by project, then its edge; the even pace; the projection and a burst. Quieter
      // than the rulers.
@@ -194,7 +403,7 @@ diff -ru a/main.js b/main.js
        const fill = Background.solid(lit ? own : t.dim).opacity(lit ? (key ? 0.55 : 0.4) : 0.15);
        box.child(full(band, fill));
      });
-@@ -1172,12 +1175,13 @@
+@@ -1183,12 +1186,13 @@
        .child(div().text_size(BODY).font_semibold().child("Burning now"))
        .child(div().text_size(LABEL).text_color(t.dim).child("last hour"))
        .child(div().flex_1());
@@ -211,7 +420,7 @@ diff -ru a/main.js b/main.js
      }
      el.child(head);
      const recent = this.snap.recent;
-@@ -1188,10 +1192,10 @@
+@@ -1199,10 +1203,10 @@
    // Percent of a limit an hour for what its agent spent in the last hour, by the week's own rate.
    perHour(agent, x) {
      const w = this.snap.weeks?.[agent];
@@ -227,8 +436,8 @@ diff -ru a/main.js b/main.js
  
    // An agent's projects that spent most in the last hour, with its Herdr agents working in them.
 diff -ru a/reduce.js b/reduce.js
---- a/reduce.js	2026-12-07 11:09:15
-+++ b/reduce.js	2026-12-07 11:09:15
+--- a/reduce.js	2026-12-07 11:27:08
++++ b/reduce.js	2026-12-07 11:27:08
 @@ -38,6 +38,16 @@
  // Folders whose projects are summed as one row.
  const SCRATCH = ["/private/tmp/", "/private/var/", "/tmp/", "/var/folders/"];
@@ -246,7 +455,7 @@ diff -ru a/reduce.js b/reduce.js
  
  export const RANGES = [
    { id: "day", label: "24 hours", title: "Last 24 hours", before: "the day before", empty: "Nothing ran in the last 24 hours." },
-@@ -249,6 +259,33 @@
+@@ -295,6 +305,33 @@
    return [...m].sort((a, b) => b[1] - a[1]);
  }
  
@@ -280,7 +489,7 @@ diff -ru a/reduce.js b/reduce.js
  // One agent's weekly limit (`agent`: "claude" or "codex"), at `now`.
  export function weekView(data, now, agent = "claude") {
    const lim = agent === "codex" ? data.codex : data.claude;
-@@ -309,41 +346,51 @@
+@@ -355,41 +392,51 @@
      if (fall && pv < last[1] && t - 1 > last[0]) pts.push([t - 1, last[1], costAt(t - 1)]);
      pts.push([t, pv, costAt(t)]);
    }
@@ -353,7 +562,7 @@ diff -ru a/reduce.js b/reduce.js
    const p = pace(week.pct, end, now);
    const v = p ? verdict(p) : null;
    const even = bends(start, end).map((t) => [t, evenAt(start, end, t)]);
-@@ -359,7 +406,7 @@
+@@ -405,7 +452,7 @@
    return {
      agent, none: false, start, end, now: upto, pct: week.pct, at: lim.at, fiveHour: lim.fiveHour ?? null,
      samples, pace: p, verdict: v, burst: burn(week, lim.at, now), top, times, tops, even, projection,
@@ -363,9 +572,9 @@ diff -ru a/reduce.js b/reduce.js
    };
  }
 diff -ru a/reduce.test.mjs b/reduce.test.mjs
---- a/reduce.test.mjs	2026-12-07 11:09:15
-+++ b/reduce.test.mjs	2026-12-07 11:09:15
-@@ -165,7 +165,11 @@
+--- a/reduce.test.mjs	2026-12-07 11:27:08
++++ b/reduce.test.mjs	2026-12-07 11:27:08
+@@ -224,7 +224,11 @@
    assert.equal(used(at2), 30); // all of the first day's cost is the rise to the reading
    assert.equal(w.tops[w.tops.length - 1].at(-1), 40);
    assert.deepEqual(w.readings.map((r) => r[1]), [30, 40]);
@@ -378,7 +587,7 @@ diff -ru a/reduce.test.mjs b/reduce.test.mjs
    // Without readings: as before, the cost scaled to today's reading.
    const plain = weekView(prepare([{ machine: null, doc: { ...here, rows } }], now), now);
    assert.equal(plain.tops[plain.tops.length - 1].at(-1), 40);
-@@ -184,7 +188,7 @@
+@@ -243,7 +247,7 @@
    assert.deepEqual(w.readings.map((r) => r[1]), [30, 30, 10, 35]);
    // The bands still add up to the curve: none is above it, none under zero.
    for (const band of w.tops) band.forEach((v, i) => assert.ok(v >= 0 && v <= top[i] + 1e-9, `band ${v} at ${i}`));
@@ -387,7 +596,7 @@ diff -ru a/reduce.test.mjs b/reduce.test.mjs
    // Without the restart, the same trail only rises: the lower reading is a stale one.
    const flat = weekView(prepare([{ machine: null, doc: { ...here, rows, limits: { ...here.limits, claude: { ...claude, week: { ...claude.week, restarts: [] } } } } }], now), now);
    assert.equal(flat.readings.every((r, i, a) => i === 0 || r[1] >= a[i - 1][1]), true);
-@@ -224,6 +228,7 @@
+@@ -318,6 +322,7 @@
    assert.equal(w.none, false);
    assert.deepEqual(w.top, ['\n/fixtures/u/c', '\n/fixtures/u/d']); // by estimated cost, not tokens
    assert.deepEqual(w.pts.map((x) => x[1]), [2.4, 0.6]);
