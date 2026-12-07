@@ -5,7 +5,7 @@ description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查�
 
 # herdr-update
 
-四步，按顺序做：查更新 → 合入上游改动并同步 → 外部 mod → 给用户总结。
+五步，按顺序做：查更新 → 合入上游改动并同步 → 自带 mod 的本地补丁 → 外部 mod → 给用户总结。
 
 ## 1. 查更新
 
@@ -45,7 +45,21 @@ description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查�
 
 上游 diff 没变化的 clone 也要更新 `cloned_from.version`，表示它已经和这个版本对过了。不提交，除非用户要求。
 
-## 3. 外部 mod
+## 3. 自带 mod 的本地补丁
+
+`patches/` 里文件名不在 `external-mods.json` 任何 `patch` 字段中的补丁，改的是 Herdr 自带的 mod：`patches/<name>.patch` 对应 `~/.config/herdr-app/mods/<name>/`。app 升级可能把这些文件换回原样。对每个：
+
+1. `patch -p1 -R --dry-run -d ~/.config/herdr-app/mods/<name> < patches/<name>.patch` 能过，说明补丁还在，跳到第 3 步。
+2. 否则 `patch -p1 -d ~/.config/herdr-app/mods/<name> < patches/<name>.patch` 重新打上。打不上就停下，把上游这个文件的新内容和补丁给用户看，商量怎么合，合完重新生成补丁（上游原文件和本机文件 `diff -u`，`a/`、`b/` 前缀）。
+3. 按下面各补丁的说明确认功能还能用，`herdr-app check ~/.config/herdr-app/mods/<name>`。
+
+**new-menu**（⌘T 弹出新建菜单，再按数字启动对应 agent；⇧⌘T 开普通终端）
+
+- 补丁给 `mod.json` 加了 `overlay` 尺寸，让 `mod.open:new-menu` 弹出的菜单大小合适（不加时尺寸是默认值）。按键绑定在 `~/.config/herdr-app/keys.json`：`"cmd-t": "mod.open:new-menu"`、`"cmd-shift-t": "tab.new"`，keys.json 用户改过，升级不会覆盖。
+- 高度要等于菜单内容高度：按上游 `main.js` 里 `render()` 根节点 `.h(...)` 的公式和本机 agent 数算出来，和补丁里的 `height` 比。公式变了或装了新 agent 就改补丁。宽度对照 tab 栏 + 按钮里 `openOverlay({ mod: "new-menu", ... width })`。
+- 验证：`herdr-app do mod.open --name new-menu`，`herdr-app shot` 截图看菜单底部不空、不截断，再执行一次 `mod.open` 关掉。`herdr-app commands` 里 `mod.open` 还在、菜单 `on_key_down` 还支持数字键。
+
+## 4. 外部 mod
 
 外部 mod 是从别人仓库原样拷进 `~/.config/herdr-app/mods/` 的 mod，来源只记在本仓库的 `external-mods.json`：键是本机的 mod 名，`repo` 是 GitHub 的 `owner/name`，`path` 是仓库里的 mod 目录，`commit` 是本机那份拷自的提交，`patch`（可选）是本仓库里对它的本地改动，更新后要重新打上。跟踪的是仓库默认分支。
 
@@ -84,12 +98,13 @@ herdr-app check ~/.config/herdr-app/mods/<name>
 
 把 `external-mods.json` 里它的 `commit` 改成 clone 的 `HEAD`。快捷键有变化的，合进 `~/.config/herdr-app/keys.json` 和引用它的 folder 的 `keys.json`，覆盖已占用的键先问。最后 `herdr-app status` 的 `errors` 应为空。
 
-## 4. 给用户总结
+## 5. 给用户总结
 
 用中文，在对话里直接给，先结论后细节：
 
 - **版本**：app 和 core 各自从哪个版本到哪个版本，远端机器各在哪个版本。
 - **用户能感觉到的变化**：从 app changelog（`update-notes-cache.md` 里旧版本到新版本之间的各节）和 core 的 `CHANGELOG.md` 里挑，重要的放前面（带粗体标题的 New 条目、影响终端存活或日常操作的修复），零碎修复合成一句。和本仓库 mod 相关的 mod API 变化单独点出来，说明用没用上。
 - **本仓库合了什么**：每个 clone 合入了哪些上游改动，一句话一条，带上游的 issue 号。
+- **自带 mod 的本地补丁**：哪些还在、哪些重新打上或改过。
 - **外部 mod**：更新了哪些、跳过了哪些，有没有来源不明的 mod。
 - **建议用户做的事**：比如远端机器升 core、旧终端关掉重开（看 `holders` 里 `current: false` 的），只列这次确实需要的。
