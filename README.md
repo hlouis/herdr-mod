@@ -26,7 +26,8 @@ people made") tells the agent how. Each folder's README has the manual steps.
   mods/<mod>/    one folder per mod
   keys.json      the keys it expects, to merge into yours
 external-mods.json   mods from other repositories that a folder here uses:
-                     where each was copied from, and at which commit
+                     where each was copied from, at which commit, and its patch
+patches/             local changes to external mods, applied over the upstream copy
 ```
 
 ## Develop

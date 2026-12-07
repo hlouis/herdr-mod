@@ -47,7 +47,7 @@ description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查�
 
 ## 3. 外部 mod
 
-外部 mod 是从别人仓库原样拷进 `~/.config/herdr-app/mods/` 的 mod，来源只记在本仓库的 `external-mods.json`：键是本机的 mod 名，`repo` 是 GitHub 的 `owner/name`，`path` 是仓库里的 mod 目录，`commit` 是本机那份拷自的提交。跟踪的是仓库默认分支。
+外部 mod 是从别人仓库原样拷进 `~/.config/herdr-app/mods/` 的 mod，来源只记在本仓库的 `external-mods.json`：键是本机的 mod 名，`repo` 是 GitHub 的 `owner/name`，`path` 是仓库里的 mod 目录，`commit` 是本机那份拷自的提交，`patch`（可选）是本仓库里对它的本地改动，更新后要重新打上。跟踪的是仓库默认分支。
 
 **分类。** 把 `~/.config/herdr-app/mods/` 下每个目录归到一类：
 
@@ -58,7 +58,7 @@ description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查�
 
 **查更新。** 对每个外部 mod，把它的仓库 clone 到 scratchpad（同一仓库只 clone 一次，`git clone --filter=blob:none`），然后：
 
-1. 本机改动：`git -C <clone> archive <commit> <path>` 解到临时目录，和本机 `mods/<name>/` 做 `diff -r -x jsconfig.json -x '*.d.ts' -x .cache`（这几个是 Herdr 往每个 mod 目录里写的，和 `sync.sh` 排除的一样）。有差异说明本机被改过，更新会覆盖掉，要在展示时写明。
+1. 本机改动：`git -C <clone> archive <commit> <path>` 解到临时目录，和本机 `mods/<name>/` 做 `diff -r -x jsconfig.json -x '*.d.ts' -x .cache`（这几个是 Herdr 往每个 mod 目录里写的，和 `sync.sh` 排除的一样）。有 `patch` 的，先在临时目录里 `patch -p1` 打上再比。还有差异说明本机被改过且不在补丁里，更新会覆盖掉，要在展示时写明。
 2. 上游改动：`git log --format='%h %ad %s' --date=short <commit>..HEAD -- <path>`。没有提交就是最新，下面跳过。
 3. 读 `git diff <commit> HEAD -- <path>`，连同仓库里这个 mod 的说明文档（README、RECIPE 或 docs 下对应的页）一起看懂改了什么。另外查一下仓库里这个 mod 旁边的 `keys.json` 有没有变化。
 
@@ -76,8 +76,11 @@ description: Herdr（herdr-app）或 herdr-core 升级后的例行工作：查�
 
 ```sh
 rsync -a --delete --exclude jsconfig.json --exclude '*.d.ts' --exclude .cache <clone>/<path>/ ~/.config/herdr-app/mods/<name>/
+patch -p1 -d ~/.config/herdr-app/mods/<name> < <patch>   # 有 patch 的
 herdr-app check ~/.config/herdr-app/mods/<name>
 ```
+
+补丁打不上（有 `.rej`）就停下，把冲突的那几处和上游改动一起给用户看，商量怎么合，合完重新生成补丁：上游 `HEAD` 的 mod 目录和本机目录 `diff -ru`，文件名用 `a/`、`b/` 前缀，只含补丁本来就改的那几个文件。
 
 把 `external-mods.json` 里它的 `commit` 改成 clone 的 `HEAD`。快捷键有变化的，合进 `~/.config/herdr-app/keys.json` 和引用它的 folder 的 `keys.json`，覆盖已占用的键先问。最后 `herdr-app status` 的 `errors` 应为空。
 

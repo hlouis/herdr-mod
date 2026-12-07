@@ -1,0 +1,397 @@
+diff -ru a/collect.mjs b/collect.mjs
+--- a/collect.mjs	2026-12-07 11:09:15
++++ b/collect.mjs	2026-12-07 11:09:15
+@@ -29,7 +29,9 @@
+ //             (resets of the limit inside the window) and earlier weeks; codex: the newest
+ //             rate_limits (primary, secondary, plan) and, for its weekly window, the reading, the
+ //             hourly trail, recent samples and its restarts (week: { pct, resets, trail, samples, restarts },
+-//             codexTrail) and the earlier weeks' peaks (weeks)
++//             codexTrail) and the earlier weeks' peaks (weeks). The session files only carry a
++//             reading when this machine runs Codex, so the account's reading of now is asked too
++//             (codexAccount), which spends nothing
+ //   top       the TOP_MOST biggest sessions by tokens of the last TOP_DAYS, both agents
+ //   recent    what each project spent in the last 60 and 15 minutes (replies, tokens, cost)
+ //   older     Claude Code's own daily counts from before the first transcript
+@@ -49,6 +51,7 @@
+ const CODEX_JITTER_MS = 3 * 3600000;
+ const CODEX_WEEK_MIN = 10080;
+ const CODEX_SAMPLE_MS = 90 * 60000; // Recent weekly readings for pace.js burn().
++const CODEX_ACCOUNT_MS = 10000; // how long `codex app-server` may take to give the account's limits
+ const PUNCH_DAYS = 28; // `punch`: this many full days before today, and today
+ const RECENT_MS = 60 * 60000; // `recent`: the projects with a reply this recent
+ const RECENT_SHORT_MS = 15 * 60000;
+@@ -883,6 +886,43 @@
+ // not the account's.
+ const codexOwnLimit = (rl) => (typeof rl.limit_name === 'string' && rl.limit_name !== '') || (typeof rl.limit_id === 'string' && rl.limit_id !== 'codex');
+ 
++// The account's Codex limits now, from `codex app-server` (account/rateLimits/read: no model
++// call), as a session file's rate_limits: { ts, rl }. Other machines and apps on the account
++// raise the limit while this one runs nothing, and its session files then keep an old reading.
++// null when this home has no Codex sign-in, codex is missing, or it does not answer in time.
++function codexAccount(home, now, timeout) {
++  const codexHome = path.join(home, '.codex');
++  if (!exists(path.join(codexHome, 'auth.json'))) return Promise.resolve(null);
++  return new Promise((resolve) => {
++    let child;
++    try { child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, CODEX_HOME: codexHome } }); } catch { resolve(null); return; }
++    const done = (v) => { clearTimeout(timer); try { child.kill(); } catch {} resolve(v); };
++    const timer = setTimeout(() => done(null), timeout);
++    child.on('error', () => done(null));
++    child.on('exit', () => done(null));
++    const send = (o) => child.stdin.write(JSON.stringify(o) + '\n');
++    let buf = '';
++    child.stdout.on('data', (d) => {
++      buf += d;
++      for (let i; (i = buf.indexOf('\n')) >= 0;) {
++        const line = buf.slice(0, i); buf = buf.slice(i + 1);
++        let m;
++        try { m = JSON.parse(line); } catch { continue; }
++        if (m.id === 1) {
++          send({ method: 'initialized' });
++          send({ id: 2, method: 'account/rateLimits/read', params: { excludeResetCreditDetails: true } });
++        } else if (m.id === 2) {
++          const s = m.result?.rateLimitsByLimitId?.codex ?? m.result?.rateLimits;
++          const win = (w) => (w && typeof w === 'object' ? { used_percent: w.usedPercent, window_minutes: w.windowDurationMins, resets_at: w.resetsAt } : null);
++          done(s ? { ts: now, rl: { limit_id: s.limitId, limit_name: s.limitName, plan_type: s.planType, primary: win(s.primary), secondary: win(s.secondary) } } : null);
++        }
++      }
++    });
++    child.stdin.on('error', () => done(null));
++    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'agent-usage', title: null, version: String(V) }, capabilities: null } });
++  });
++}
++
+ // The earlier weeks of a limit, newest first, from { resets: trail }: the highest reading each reached.
+ function earlierWeeks(weeks, current) {
+   return Object.keys(weeks).sort((a, b) => Number(a) - Number(b)).filter((k) => k !== current && Array.isArray(weeks[k])).reverse().map((k) => ({
+@@ -904,7 +944,8 @@
+   return earlierWeeks(prior, current);
+ }
+ 
+-function finish(col, sources, home, now) {
++// account: codexAccount's reading, or null.
++function finish(col, sources, home, now, account) {
+   const today = localParts(now).d;
+   const hourlyFrom = dayShift(today, -(HOURLY_DAYS - 1));
+   const wt = herdrWorktrees(home);
+@@ -1162,7 +1203,8 @@
+   // --- Codex limits: the newest event carrying them, replays of other files' events left out, and
+   // copies of another thread's history (CODEX_BURST_MS) and a model's own limits too.
+   // Every reading of the weekly window, grouped by its reset (codexWindows), is that window's
+-  // trail (codexTrail): at most one point an hour, only a rise but at a reset of the limit.
++  // trail (codexTrail): at most one point an hour, only a rise but at a reset of the limit. The
++  // account's reading joins them as one more.
+   let codexLimits = null;
+   const codexWindows = [];
+   {
+@@ -1177,8 +1219,10 @@
+       const near = (j) => j >= 0 && j < a.length && Math.abs(a[j].ts - l.ts) <= CODEX_BURST_MS;
+       l.copy = near(i - 1) || near(i + 1);
+     });
+-    for (const st of xfiles) for (const l of st.limits) {
+-      if (firstFile.get(l.fp)[1] !== st.file || l.copy || codexOwnLimit(l.rl)) continue;
++    const kept = [];
++    for (const st of xfiles) for (const l of st.limits) if (firstFile.get(l.fp)[1] === st.file && !l.copy && !codexOwnLimit(l.rl)) kept.push(l);
++    if (account) kept.push(account);
++    for (const l of kept) {
+       if (!newest || l.ts > newest.ts) newest = l;
+       const w = [l.rl.primary, l.rl.secondary].find((x) => x && typeof x === 'object' && x.window_minutes === CODEX_WEEK_MIN && typeof x.used_percent === 'number' && typeof x.resets_at === 'number');
+       if (w) weekly.push([l.ts, w.used_percent, w.resets_at * 1000]);
+@@ -1540,6 +1584,7 @@
+   const col = new Collector();
+   const useRg = opt.rg && hasRg();
+   const containers = opt.devcontainers ? readContainers(stateDir, opt.dockerTimeout) : null; // runs while the host is scanned
++  const account = codexAccount(home, now, CODEX_ACCOUNT_MS); // so does this
+   if (useRg) {
+     const owner = (file) => sources.find((s) => s.roots.some((r) => file.startsWith(r + path.sep)));
+     const run = (agent, needles) => {
+@@ -1571,7 +1616,7 @@
+     }
+   }
+ 
+-  const res = finish(col, sources, home, now);
++  const res = finish(col, sources, home, now, await account);
+   const limits = claudeLimits(home);
+   const codex = res.codexLimits;
+   if (codex) codex.weeks = earlierCodexWeeks(Object.fromEntries(res.codexWindows.slice(-TRAIL_WEEKS).map((w) => [String(w.resets), w.trail])), codex.week ? String(res.codexWindows.find((w) => w.current).resets) : null);
+diff -ru a/main.js b/main.js
+--- a/main.js	2026-12-07 11:09:15
++++ b/main.js	2026-12-07 11:09:15
+@@ -35,7 +35,7 @@
+ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
+ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+ import { exec, readTextFile, writeTextFile, home, appHome, checking, machines, spaces, panes, agents, theme, settings, shared, setShared, run, props, nextCommand, openOverlay, closeOverlay, window as app } from "herdr";
+-import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, YEAR_WEEKS, COLORS, TOP, shiftDay } from "./reduce.js";
++import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, UNKNOWN_KEY, YEAR_WEEKS, COLORS, TOP, shiftDay } from "./reduce.js";
+ import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt } from "./pace.js";
+ import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
+ import Glance, { agentIcon, publishLimits } from "./glance.js";
+@@ -43,7 +43,7 @@
+ 
+ const HERE = () => `${appHome()}/mods/agent-usage`;
+ const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
+-const SNAPSHOT_V = 6;
++const SNAPSHOT_V = 7;
+ const collectDevcontainers = () => shared("agent-usage.collectDevcontainers") !== false;
+ const SETTINGS_MOD = "powertools-settings";
+ const SPINNER = "mods/workspace-chrome/spinner.svg";
+@@ -524,7 +524,7 @@
+     return colors;
+   }
+ 
+-  color(key, t) { return this.colors?.get(key) ?? t.dim; }
++  color(key, t) { return key === UNKNOWN_KEY ? t.muted : this.colors?.get(key) ?? t.dim; }
+ 
+   // The project shown brighter than the rest: the one under the pointer, else the filter.
+   lit() { return this.hoverProject ?? this.filter; }
+@@ -533,7 +533,7 @@
+   isLit(key) {
+     const hl = this.lit();
+     if (!hl) return true;
+-    if (key === null) return !this.colors?.has(hl);
++    if (key === null) return hl !== UNKNOWN_KEY && !this.colors?.has(hl);
+     return key === hl;
+   }
+ 
+@@ -555,6 +555,7 @@
+   flipNames() { setShared("names.hidden", !this.hidden()); }
+   name(key) {
+     if (key === SCRATCH_KEY) return "Other folders";
++    if (key === UNKNOWN_KEY) return "未知";
+     const real = this.snap?.projects?.[key]?.name ?? "";
+     return this.hidden() ? alias.project(real) : real;
+   }
+@@ -780,14 +781,16 @@
+     let at = 0;
+     const segs = [];
+     if (r.week && r.view?.pts) {
+-      // The colored projects in the order of the points they ate, then the rest.
++      // The colored projects in the order of the points they ate, then the rest, then the unknown.
+       let rest = r.view.ptsRest ?? 0;
+       for (const [k, v] of r.view.pts) { if (this.colors?.has(k)) segs.push([k, v]); else rest += v; }
+-      const sum = segs.reduce((a, s) => a + s[1], 0) + rest;
++      const unknown = r.view.unknown;
++      const sum = segs.reduce((a, s) => a + s[1], 0) + rest + unknown;
+       // The points are worked out from the weight: scaled to the reading drawn.
+       const f = sum > 0 ? b.pct / sum : 0;
+       for (const s of segs) s[1] *= f;
+       if (rest * f > 0.05) segs.push([null, rest * f]);
++      if (unknown * f > 0.05) segs.push([UNKNOWN_KEY, unknown * f]);
+     } else segs.push([undefined, b.pct]);
+     segs.forEach(([k, v], i) => {
+       const w0 = x(at), w1 = x(at + v);
+@@ -1068,11 +1071,11 @@
+     }
+     // Used so far, by project, then its edge; the even pace; the projection and a burst. Quieter
+     // than the rulers.
+-    const order = [...w.top, null];
++    const order = [...w.top, null, UNKNOWN_KEY];
+     p.bands.forEach((band, b) => {
+       const key = order[b];
+       const lit = this.isLit(key);
+-      const own = key && this.colors?.has(key) ? this.color(key, t) : t.dim;
++      const own = key ? this.color(key, t) : t.dim;
+       const fill = Background.solid(lit ? own : t.dim).opacity(lit ? (key ? 0.55 : 0.4) : 0.15);
+       box.child(full(band, fill));
+     });
+@@ -1172,12 +1175,13 @@
+       .child(div().text_size(BODY).font_semibold().child("Burning now"))
+       .child(div().text_size(LABEL).text_color(t.dim).child("last hour"))
+       .child(div().flex_1());
+-    // What one percent of the limit costs at API prices, once there is enough to say.
++    // What one percent of the limit costs at API prices, once there is enough to say: this
++    // machine's cost over the points it explains (`local`), the unknown left out.
+     const w = this.snap.weeks?.[agent];
+-    if (w && !w.none && w.pct >= 5 && w.cost > 0) {
++    if (w && !w.none && w.local >= 5 && w.cost > 0) {
+       head.child(h_flex().gap(5).items_center().text_size(LABEL).text_color(t.muted)
+         .child(div().child("1% ≈"))
+-        .child(div().font_family(MONO).text_size(BODY).text_color(t.foreground).child(cents(w.cost / w.pct))));
++        .child(div().font_family(MONO).text_size(BODY).text_color(t.foreground).child(cents(w.cost / w.local))));
+     }
+     el.child(head);
+     const recent = this.snap.recent;
+@@ -1188,10 +1192,10 @@
+   // Percent of a limit an hour for what its agent spent in the last hour, by the week's own rate.
+   perHour(agent, x) {
+     const w = this.snap.weeks?.[agent];
+-    if (!w || w.none || !(w.pct > 0) || !x) return null;
+-    // By the week's cost per point; tokens of a model with no price (cost60 0) by its tokens per point.
+-    if (w.cost > 0 && x.cost60 > 0) return x.cost60 / (w.cost / w.pct);
+-    return w.tok > 0 && x.tok60 > 0 ? x.tok60 / (w.tok / w.pct) : null;
++    if (!w || w.none || !(w.local > 0) || !x) return null;
++    // By this machine's cost per point; tokens of a model with no price (cost60 0) by its tokens per point.
++    if (w.cost > 0 && x.cost60 > 0) return x.cost60 / (w.cost / w.local);
++    return w.tok > 0 && x.tok60 > 0 ? x.tok60 / (w.tok / w.local) : null;
+   }
+ 
+   // An agent's projects that spent most in the last hour, with its Herdr agents working in them.
+diff -ru a/reduce.js b/reduce.js
+--- a/reduce.js	2026-12-07 11:09:15
++++ b/reduce.js	2026-12-07 11:09:15
+@@ -38,6 +38,16 @@
+ // Folders whose projects are summed as one row.
+ const SCRATCH = ["/private/tmp/", "/private/var/", "/tmp/", "/var/folders/"];
+ export const SCRATCH_KEY = "scratch";
++// A weekly limit's points that this machine's spending does not explain: other machines and
++// apps on the same account. Drawn like a project, listed in no project list.
++export const UNKNOWN_KEY = "unknown";
++// The readings are cut into stretches of at least this many points to measure the local rate:
++// they are whole numbers, so a shorter stretch is mostly rounding.
++const RATE_RISE = 3;
++// A stretch's points are unknown when its rise is over what its local weight explains at the
++// local rate by at least this many: the local rate itself varies from stretch to stretch, so
++// only a clear excess is someone else's.
++const UNKNOWN_LEAST = 2;
+ 
+ export const RANGES = [
+   { id: "day", label: "24 hours", title: "Last 24 hours", before: "the day before", empty: "Nothing ran in the last 24 hours." },
+@@ -249,6 +259,33 @@
+   return [...m].sort((a, b) => b[1] - a[1]);
+ }
+ 
++// The curve's points [t, v, weight so far] cut into stretches of RATE_RISE points or more, a
++// restart cutting one off: [{ from, to (times), v0 (the reading at from), rise, weight }].
++function stretches(pts) {
++  const out = [];
++  let s = null;
++  for (let i = 1; i < pts.length; i++) {
++    const dv = pts[i][1] - pts[i - 1][1], dc = pts[i][2] - pts[i - 1][2];
++    if (dv < 0) { s = null; continue; }
++    s ??= { from: pts[i - 1][0], v0: pts[i - 1][1], rise: 0, weight: 0 };
++    s.rise += dv; s.weight += dc; s.to = pts[i][0];
++    if (s.rise >= RATE_RISE) { out.push(s); s = null; }
++  }
++  if (s && s.weight > 0) out.push(s);
++  return out;
++}
++
++// Points of the limit per unit of local weight: the median of the stretches' rates, each counted
++// by its local weight, so the stretches where no one else ran set it as long as they hold most of
++// the local weight. null without local weight.
++function localRate(spans) {
++  const rated = spans.filter((s) => s.weight > 0).map((s) => [s.rise / s.weight, s.weight]).sort((a, b) => a[0] - b[0]);
++  const half = rated.reduce((a, x) => a + x[1], 0) / 2;
++  let acc = 0;
++  for (const [k, w] of rated) { acc += w; if (acc >= half) return k; }
++  return null;
++}
++
+ // One agent's weekly limit (`agent`: "claude" or "codex"), at `now`.
+ export function weekView(data, now, agent = "claude") {
+   const lim = agent === "codex" ? data.codex : data.claude;
+@@ -309,41 +346,51 @@
+     if (fall && pv < last[1] && t - 1 > last[0]) pts.push([t - 1, last[1], costAt(t - 1)]);
+     pts.push([t, pv, costAt(t)]);
+   }
+-  // The rate after the last reading: that of the last stretch that weighed anything and didn't fall.
+-  let tail = total > 0 ? week.pct / total : 0;
+-  for (let k = pts.length - 1; k > 0; k--) {
+-    const dc = pts[k][2] - pts[k - 1][2], dv = pts[k][1] - pts[k - 1][1];
+-    if (dc > 0 && dv >= 0) { tail = dv / dc; break; }
+-  }
++  // Local weight is worth `rate` points each, also after the last reading.
++  const spans = stretches(pts);
++  const rate = localRate(spans) ?? 0;
+   const valueAt = (t) => {
+     const c = costAt(t);
+     let k = 0;
+     while (k + 1 < pts.length && pts[k + 1][0] <= t) k++;
+     const [, v0, c0] = pts[k];
+-    if (k + 1 >= pts.length) return Math.min(100, v0 + (c - c0) * tail);
++    if (k + 1 >= pts.length) return Math.min(100, v0 + (c - c0) * rate);
+     const [, v1, c1] = pts[k + 1];
+     return c1 > c0 ? v0 + (c - c0) / (c1 - c0) * (v1 - v0) : v0;
+   };
+   const V = times.map(valueAt);
+-  // tops[b][i]: the top edge of band b (the bands under it included) at times[i]. Each hour's
+-  // rise is split among the bands as its weight was; a rise with none seen goes to the rest. At a
+-  // restart's fall every band shrinks by the same share, so they still add up to the curve.
+-  const run = new Float64Array(bands);
+-  const tops = Array.from({ length: bands }, () => [0]);
++  // The unknown points by times[i]: each stretch's clear excess over its local weight at the local
++  // rate, taken as the curve rises through the stretch.
++  const extra = spans.map((s) => ({ ...s, x: s.rise - s.weight * rate })).filter((s) => s.x >= UNKNOWN_LEAST);
++  const unknownAt = (i) => extra.reduce((a, s) => a + s.x * (times[i] >= s.to ? 1 : times[i] <= s.from ? 0 : Math.min(1, Math.max(0, (V[i] - s.v0) / s.rise))), 0);
++  // tops[b][i]: the top edge of band b (the bands under it included) at times[i]; the last band is
++  // the unknown. Each hour's rise is the unknown's as far as unknownAt rose, the rest split among
++  // the projects' bands as their weight was; a rest with no weight seen goes to the projects' rest
++  // band (a whole-number reading lags the spending behind it). At a restart's fall every band
++  // shrinks by the same share, so they still add up to the curve.
++  const run = new Float64Array(bands + 1);
++  const tops = Array.from({ length: bands + 1 }, () => [0]);
++  let u0 = 0;
+   for (let i = 0; i < slots; i++) {
+-    if (V[i + 1] < V[i] && V[i] > 0) { const k = Math.max(0, V[i + 1]) / V[i]; for (let b = 0; b < bands; b++) run[b] *= k; }
++    if (V[i + 1] < V[i] && V[i] > 0) { const k = Math.max(0, V[i + 1]) / V[i]; for (let b = 0; b <= bands; b++) run[b] *= k; }
+     const rise = Math.max(0, V[i + 1] - V[i]);
+     const sum = C[i + 1] - C[i];
+-    for (let b = 0; b < bands; b++) run[b] += sum > 0 ? rise * per[b][i] / sum : b === bands - 1 ? rise : 0;
++    const u1 = unknownAt(i + 1);
++    const u = Math.min(rise, Math.max(0, u1 - u0));
++    u0 = u1;
++    for (let b = 0; b < bands; b++) run[b] += sum > 0 ? (rise - u) * per[b][i] / sum : b === bands - 1 ? rise - u : 0;
++    run[bands] += u;
+     let acc = 0;
+-    for (let b = 0; b < bands; b++) { acc += run[b]; tops[b].push(round2(acc)); }
++    for (let b = 0; b <= bands; b++) { acc += run[b]; tops[b].push(round2(acc)); }
+   }
+-  // Each band's points of the limit so far: its share of the week's weight times the reading;
+-  // and every project's, the biggest first (`pts`), the rest summed (`ptsRest`).
+-  const bandCost = per.map((a) => a.reduce((x, y) => x + y, 0));
+-  const points = bandCost.map((c) => (total > 0 ? c / total * week.pct : 0));
+-  const share = ranked.map(([k, v]) => [k, round2(total > 0 ? v / total * week.pct : 0)]);
+-  const ptsRest = round2(share.slice(POINTS_MOST).reduce((a, x) => a + x[1], 0) + (total > 0 ? 0 : week.pct));
++  // Each band's points of the limit so far, what the projects' add up to (`local`) and the
++  // unknown's; every project's, the biggest first (`pts`), the rest summed (`ptsRest`), its share
++  // of the local points by its weight.
++  const points = [...run.slice(0, bands)].map(round2);
++  const localPts = run.slice(0, bands).reduce((a, x) => a + x, 0);
++  const unknown = round2(run[bands]);
++  const share = ranked.map(([k, v]) => [k, round2(total > 0 ? v / total * localPts : 0)]);
++  const ptsRest = round2(share.slice(POINTS_MOST).reduce((a, x) => a + x[1], 0));
+   const p = pace(week.pct, end, now);
+   const v = p ? verdict(p) : null;
+   const even = bends(start, end).map((t) => [t, evenAt(start, end, t)]);
+@@ -359,7 +406,7 @@
+   return {
+     agent, none: false, start, end, now: upto, pct: week.pct, at: lim.at, fiveHour: lim.fiveHour ?? null,
+     samples, pace: p, verdict: v, burst: burn(week, lim.at, now), top, times, tops, even, projection,
+-    cost: round2(cost), tok, est: round2(est), earlier, points, pts: share.slice(0, POINTS_MOST), ptsRest,
++    cost: round2(cost), tok, est: round2(est), earlier, points, local: round2(localPts), unknown, pts: share.slice(0, POINTS_MOST), ptsRest,
+     readings: pts.slice(1).map(([t, v]) => [t, v]),
+   };
+ }
+diff -ru a/reduce.test.mjs b/reduce.test.mjs
+--- a/reduce.test.mjs	2026-12-07 11:09:15
++++ b/reduce.test.mjs	2026-12-07 11:09:15
+@@ -165,7 +165,11 @@
+   assert.equal(used(at2), 30); // all of the first day's cost is the rise to the reading
+   assert.equal(w.tops[w.tops.length - 1].at(-1), 40);
+   assert.deepEqual(w.readings.map((r) => r[1]), [30, 40]);
+-  assert.deepEqual(w.points.map(Math.round), [20, 20, 0]);
++  // The same cost rose 30 points the first day and 10 the second: at the median rate the first
++  // day's 20 more are someone else's.
++  assert.deepEqual(w.points.map(Math.round), [10, 10, 0]);
++  assert.equal(w.unknown, 20);
++  assert.equal(w.local, 20);
+   // Without readings: as before, the cost scaled to today's reading.
+   const plain = weekView(prepare([{ machine: null, doc: { ...here, rows } }], now), now);
+   assert.equal(plain.tops[plain.tops.length - 1].at(-1), 40);
+@@ -184,7 +188,7 @@
+   assert.deepEqual(w.readings.map((r) => r[1]), [30, 30, 10, 35]);
+   // The bands still add up to the curve: none is above it, none under zero.
+   for (const band of w.tops) band.forEach((v, i) => assert.ok(v >= 0 && v <= top[i] + 1e-9, `band ${v} at ${i}`));
+-  assert.equal(Math.round(w.points.reduce((a, x) => a + x, 0)), 35);
++  assert.equal(Math.round(w.points.reduce((a, x) => a + x, 0) + w.unknown), 35);
+   // Without the restart, the same trail only rises: the lower reading is a stale one.
+   const flat = weekView(prepare([{ machine: null, doc: { ...here, rows, limits: { ...here.limits, claude: { ...claude, week: { ...claude.week, restarts: [] } } } } }], now), now);
+   assert.equal(flat.readings.every((r, i, a) => i === 0 || r[1] >= a[i - 1][1]), true);
+@@ -224,6 +228,7 @@
+   assert.equal(w.none, false);
+   assert.deepEqual(w.top, ['\n/fixtures/u/c', '\n/fixtures/u/d']); // by estimated cost, not tokens
+   assert.deepEqual(w.pts.map((x) => x[1]), [2.4, 0.6]);
++  assert.equal(w.unknown, 0); // one stretch: its own rate explains it
+   assert.deepEqual(w.readings.map((r) => r[1]), [2, 3]);
+   assert.deepEqual([w.cost, w.tok, w.est], [5, 13000, 5]);
+   assert.deepEqual(w.earlier, [{ resets: resets - 7 * 86_400_000, peak: 55 }]);
