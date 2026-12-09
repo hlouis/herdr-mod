@@ -1,7 +1,6 @@
-diff -ru a/collect.mjs b/collect.mjs
---- a/collect.mjs	2026-12-07 11:27:08
-+++ b/collect.mjs	2026-12-07 11:27:08
-@@ -35,7 +35,9 @@
+--- a/collect.mjs	2026-12-09 10:40:08
++++ b/collect.mjs	2026-12-09 10:40:08
+@@ -38,7 +38,9 @@
  //             (resets of the limit inside the window) and earlier weeks; codex: the newest
  //             rate_limits (primary, secondary, plan) and, for its weekly window, the reading, the
  //             hourly trail, recent samples and its restarts (week: { pct, resets, trail, samples, restarts },
@@ -9,10 +8,10 @@ diff -ru a/collect.mjs b/collect.mjs
 +//             codexTrail) and the earlier weeks' peaks (weeks). The session files only carry a
 +//             reading when this machine runs Codex, so the account's reading of now is asked too
 +//             (codexAccount), which spends nothing
- //   top       the TOP_MOST biggest sessions by tokens of the last TOP_DAYS, both agents
- //   recent    what each project spent in the last 60 and 15 minutes (replies, tokens, cost)
- //   older     Claude Code's own daily counts from before the first transcript
-@@ -56,6 +58,7 @@
+ //   top       the TOP_MOST biggest sessions by tokens of the last TOP_DAYS, both agents, no eval run,
+ //             each with its models' tokens and cost (models: { model: [tok, cost or null, input,
+ //             output, cache write, cache read] })
+@@ -65,6 +67,7 @@
  const CODEX_JITTER_MS = 3 * 3600000;
  const CODEX_WEEK_MIN = 10080;
  const CODEX_SAMPLE_MS = 90 * 60000; // Recent weekly readings for pace.js burn().
@@ -20,7 +19,7 @@ diff -ru a/collect.mjs b/collect.mjs
  const PUNCH_DAYS = 28; // `punch`: this many full days before today, and today
  const RECENT_MS = 60 * 60000; // `recent`: the projects with a reply this recent
  const RECENT_SHORT_MS = 15 * 60000;
-@@ -279,8 +282,14 @@
+@@ -316,8 +319,14 @@
    });
  }
  
@@ -37,7 +36,7 @@ diff -ru a/collect.mjs b/collect.mjs
    let fd;
    try { fd = fs.openSync(file, 'r'); } catch { return null; }
    try {
-@@ -288,7 +297,7 @@
+@@ -325,7 +334,7 @@
      let pending = [];
      let read = 0;
      const look = (s) => {
@@ -46,16 +45,16 @@ diff -ru a/collect.mjs b/collect.mjs
      };
      while (read < HEAD_MOST) {
        const n = fs.readSync(fd, buf, 0, buf.length, null);
-@@ -357,7 +366,7 @@
+@@ -394,7 +403,7 @@
  //   - without state, everything is copied on every run.
  // Every docker child has a timeout and is killed after it.
  
--const CACHE_FMT = 1; // bump when what is kept per file changes
-+const CACHE_FMT = 2; // bump when what is kept per file changes
+-const CACHE_FMT = 2; // bump when what is kept per file changes (2: session_meta keeps model_provider)
++const CACHE_FMT = 3; // bump when what is kept per file changes (3: session_meta keeps model_provider and git)
  const AIC = '/home/vscode/.aic-sessions/tool-homes';
  
  // The program that is docker and its first arguments: HERDR_USAGE_DOCKER (see the header), else `docker`.
-@@ -465,14 +474,14 @@
+@@ -502,14 +511,14 @@
    }
  }
  
@@ -73,7 +72,7 @@ diff -ru a/collect.mjs b/collect.mjs
      s = nl + 1;
    }
    return null;
-@@ -488,7 +497,7 @@
+@@ -525,7 +534,7 @@
    if (agent === 'claude') {
      if (o.type === 'assistant') {
        const m = o.message && typeof o.message === 'object' ? { id: o.message.id, model: o.message.model, usage: o.message.usage } : o.message;
@@ -82,16 +81,16 @@ diff -ru a/collect.mjs b/collect.mjs
      }
      if (o.type === 'cost-state') return text;
      if (o.type === 'ai-title') return JSON.stringify({ type: o.type, aiTitle: o.aiTitle, sessionId: o.sessionId });
-@@ -496,7 +505,7 @@
+@@ -533,7 +542,7 @@
    }
    if (o.type === 'session_meta' && p) {
      const keep = {};
--    for (const k of ['id', 'session_id', 'cwd', 'source', 'thread_source', 'forked_from_id', 'model']) if (k in p) keep[k] = p[k];
-+    for (const k of ['id', 'session_id', 'cwd', 'git', 'source', 'thread_source', 'forked_from_id', 'model']) if (k in p) keep[k] = p[k];
+-    for (const k of ['id', 'session_id', 'cwd', 'source', 'thread_source', 'forked_from_id', 'model', 'model_provider']) if (k in p) keep[k] = p[k];
++    for (const k of ['id', 'session_id', 'cwd', 'git', 'source', 'thread_source', 'forked_from_id', 'model', 'model_provider']) if (k in p) keep[k] = p[k];
      return JSON.stringify({ timestamp: o.timestamp, type: o.type, payload: keep });
    }
    if (o.type === 'turn_context' && p) return JSON.stringify({ timestamp: o.timestamp, type: o.type, payload: { model: p.model } });
-@@ -508,7 +517,7 @@
+@@ -545,7 +554,7 @@
    const needles = (agent === 'claude' ? CLAUDE_NEEDLES : CODEX_NEEDLES).map((n) => Buffer.from(n));
    const lines = [];
    matchLines(content, needles, (s, e) => lines.push(slim(agent, content.toString('utf8', s, e))));
@@ -100,7 +99,7 @@ diff -ru a/collect.mjs b/collect.mjs
  }
  
  // Copies a folder out of a container. → Map(rel -> entry) or throws.
-@@ -700,7 +709,7 @@
+@@ -925,7 +934,7 @@
      this.lines = 0;
      this.claude = new Map(); // file -> state
      this.codex = new Map();
@@ -109,7 +108,7 @@ diff -ru a/collect.mjs b/collect.mjs
    }
  
    line(src, file, s) {
-@@ -719,7 +728,7 @@
+@@ -944,7 +953,7 @@
        const rel = path.relative(root, file).split(path.sep);
        // <projdir>/<session>.jsonl, or <projdir>/<session>/subagents/agent-*.jsonl
        const session = rel.length >= 3 ? rel[1] : path.basename(file, '.jsonl');
@@ -118,7 +117,7 @@ diff -ru a/collect.mjs b/collect.mjs
        this.claude.set(file, st);
      }
      return st;
-@@ -746,7 +755,7 @@
+@@ -971,7 +980,7 @@
      const cw = num(u.cache_creation_input_tokens);
      const split = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : null;
      const cw1h = split ? Math.min(cw, num(split.ephemeral_1h_input_tokens)) : 0;
@@ -127,7 +126,7 @@ diff -ru a/collect.mjs b/collect.mjs
      if (ts > st.maxTs) st.maxTs = ts;
      st.msgs.set(id, {
        id, ts, model, sub: st.sub || o.isSidechain === true,
-@@ -807,6 +816,24 @@
+@@ -1032,6 +1041,24 @@
    return m && !/^[a-z]:$/i.test(m[1]) ? m[1] + (m[2] || '') : p; // not C:\.claude\worktrees\x, as not /.claude/worktrees/x
  }
  
@@ -152,7 +151,7 @@ diff -ru a/collect.mjs b/collect.mjs
  function decodeProjdir(dir) {
    // Lossy: Claude Code writes every '/', '.' and '_' as '-'. Used only when no transcript says its cwd.
    return path.basename(dir).replace(/-/g, '/') || '/';
-@@ -894,6 +921,43 @@
+@@ -1119,6 +1146,43 @@
  // not the account's.
  const codexOwnLimit = (rl) => (typeof rl.limit_name === 'string' && rl.limit_name !== '') || (typeof rl.limit_id === 'string' && rl.limit_id !== 'codex');
  
@@ -196,17 +195,17 @@ diff -ru a/collect.mjs b/collect.mjs
  // The earlier weeks of a limit, newest first, from { resets: trail }: the highest reading each reached.
  function earlierWeeks(weeks, current) {
    return Object.keys(weeks).sort((a, b) => Number(a) - Number(b)).filter((k) => k !== current && Array.isArray(weeks[k])).reverse().map((k) => ({
-@@ -915,7 +979,8 @@
-   return earlierWeeks(prior, current);
+@@ -1141,7 +1205,8 @@
  }
  
--function finish(col, sources, home, now) {
+ // evals: (the folders host sessions started in) → readEvals()'s answer, or null for none.
+-function finish(col, sources, home, now, evals = null) {
 +// account: codexAccount's reading, or null.
-+function finish(col, sources, home, now, account) {
++function finish(col, sources, home, now, evals = null, account = null) {
    const today = localParts(now).d;
    const hourlyFrom = dayShift(today, -(HOURLY_DAYS - 1));
    const wt = herdrWorktrees(home);
-@@ -982,13 +1047,14 @@
+@@ -1208,13 +1273,14 @@
  
    const raws = [];
    for (const s of sessions.values()) {
@@ -227,7 +226,7 @@ diff -ru a/collect.mjs b/collect.mjs
    }
  
    // --- Codex: one copy of each event, the earliest (a forked thread replays its parent's)
-@@ -1000,8 +1066,11 @@
+@@ -1226,8 +1292,11 @@
    }
    for (const st of xfiles) {
      const cwd = st.meta && typeof st.meta.cwd === 'string' && st.meta.cwd ? st.meta.cwd : null;
@@ -240,8 +239,8 @@ diff -ru a/collect.mjs b/collect.mjs
 +    if (cwd && host) raws.push({ path: st.raw, where: st.src.where });
    }
  
-   const mapProject = projectMapper(raws, wt);
-@@ -1179,7 +1248,8 @@
+   // --- Which models were priced, and which ran only where nothing knew a price (otherModels).
+@@ -1449,7 +1518,8 @@
    // --- Codex limits: the newest event carrying them, replays of other files' events left out, and
    // copies of another thread's history (CODEX_BURST_MS) and a model's own limits too.
    // Every reading of the weekly window, grouped by its reset (codexWindows), is that window's
@@ -251,7 +250,7 @@ diff -ru a/collect.mjs b/collect.mjs
    let codexLimits = null;
    const codexWindows = [];
    {
-@@ -1194,8 +1264,10 @@
+@@ -1464,8 +1534,10 @@
        const near = (j) => j >= 0 && j < a.length && Math.abs(a[j].ts - l.ts) <= CODEX_BURST_MS;
        l.copy = near(i - 1) || near(i + 1);
      });
@@ -264,7 +263,7 @@ diff -ru a/collect.mjs b/collect.mjs
        if (!newest || l.ts > newest.ts) newest = l;
        const w = [l.rl.primary, l.rl.secondary].find((x) => x && typeof x === 'object' && x.window_minutes === CODEX_WEEK_MIN && typeof x.used_percent === 'number' && typeof x.resets_at === 'number');
        if (w) weekly.push([l.ts, w.used_percent, w.resets_at * 1000]);
-@@ -1598,6 +1670,7 @@
+@@ -1916,6 +1988,7 @@
    const col = new Collector();
    const useRg = opt.rg && hasRg();
    const containers = opt.devcontainers ? readContainers(stateDir, opt.dockerTimeout) : null; // runs while the host is scanned
@@ -272,7 +271,7 @@ diff -ru a/collect.mjs b/collect.mjs
    if (useRg) {
      const owner = (file) => sources.find((s) => s.roots.some((r) => file.startsWith(r + path.sep)));
      const run = (agent, needles) => {
-@@ -1624,12 +1697,12 @@
+@@ -1942,12 +2015,12 @@
      sources.push(s);
      for (const f of s.files) {
        const e = s.data.get(f);
@@ -282,18 +281,19 @@ diff -ru a/collect.mjs b/collect.mjs
      }
    }
  
--  const res = finish(col, sources, home, now);
-+  const res = finish(col, sources, home, now, await account);
+-  const res = finish(col, sources, home, now, (folders) => readEvals(folders, stateDir));
++  const res = finish(col, sources, home, now, (folders) => readEvals(folders, stateDir), await account);
    const limits = claudeLimits(home);
    const codex = res.codexLimits;
    if (codex) codex.weeks = earlierCodexWeeks(Object.fromEntries(res.codexWindows.slice(-TRAIL_WEEKS).map((w) => [String(w.resets), w.trail])), codex.week ? String(res.codexWindows.find((w) => w.current).resets) : null);
-diff -ru a/collect.test.mjs b/collect.test.mjs
---- a/collect.test.mjs	2026-12-07 11:27:08
-+++ b/collect.test.mjs	2026-12-07 11:27:08
-@@ -530,6 +530,32 @@
+--- a/collect.test.mjs	2026-12-09 10:40:08
++++ b/collect.test.mjs	2026-12-09 10:40:08
+@@ -528,6 +528,32 @@
+   fs.writeFileSync(hfile, JSON.stringify({ v: 1, rows: [...kept.rows, row('2026-11-10', 2)], sessions: kept.sessions }));
+   assert.deepEqual(rows(run(home, ['--state', state])), rows(one));
    assert.equal(JSON.parse(fs.readFileSync(hfile, 'utf8')).rows.length, kept.rows.length);
- });
- 
++});
++
 +test('projects: a worktree beside its repo, named <repo>-<branch>, goes on the repo', () => {
 +  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-home-'));
 +  const code = path.join(home, 'code');
@@ -318,33 +318,30 @@ diff -ru a/collect.test.mjs b/collect.test.mjs
 +  const by = (agent) => [...new Set(pick(doc.rows, { agent }).map((r) => r.project))].sort();
 +  assert.deepEqual(by('claude'), [path.join(code, 'app'), path.join(code, 'app', 'client'), path.join(code, 'app-other'), path.join(code, 'web-main')].sort());
 +  assert.deepEqual(by('codex'), [path.join(code, 'app')]);
-+});
-+
+ });
+ 
  test('Claude cost: session cost spread by weight, rate elsewhere, null without one', () => {
-   const opus = (...ids) => ids.reduce((a, id) => a + weight(M[id]), 0);
-   // own cost per session: S1 1.0 (largest cost-state), S3 0.01, S4 1.0, S5 1.5 - 1.0
-diff -ru a/main.js b/main.js
---- a/main.js	2026-12-07 11:27:08
-+++ b/main.js	2026-12-07 11:27:08
-@@ -35,7 +35,7 @@
+--- a/main.js	2026-12-09 10:40:08
++++ b/main.js	2026-12-09 10:40:08
+@@ -36,7 +36,7 @@
  import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
  import { v_flex, h_flex, ScrollHandle } from "gpui-base";
  import { exec, readTextFile, writeTextFile, home, appHome, checking, machines, spaces, panes, agents, theme, settings, shared, setShared, run, props, nextCommand, openOverlay, closeOverlay, window as app } from "herdr";
--import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, YEAR_WEEKS, COLORS, TOP, shiftDay } from "./reduce.js";
-+import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, UNKNOWN_KEY, YEAR_WEEKS, COLORS, TOP, shiftDay } from "./reduce.js";
+-import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, EVAL_BOX, YEAR_WEEKS, COLORS, TOP, shiftDay } from "./reduce.js";
++import { prepare, weekView, rangeView, yearView, burning, tokens, weekSpan, RANGES, WEEKDAYS, MONTHS, SCRATCH_KEY, UNKNOWN_KEY, EVAL_BOX, YEAR_WEEKS, COLORS, TOP, shiftDay } from "./reduce.js";
  import { HOUR_MS, localMidnight, nextLocalMidnight, usableStart, WEEK_MS, evenAt } from "./pace.js";
  import { verdict, limitBlock, paceWords, levelColor, dayWord, clock, dur, dryAt, byDanger, shortWhen as whenShort } from "./limits.js";
  import Glance, { agentIcon, publishLimits } from "./glance.js";
-@@ -44,7 +44,7 @@
+@@ -46,7 +46,7 @@
  
  const HERE = () => `${appHome()}/mods/agent-usage`;
  const SNAPSHOT = () => `${home()}/.local/state/herdr-usage/view.json`;
 -const SNAPSHOT_V = 6;
 +const SNAPSHOT_V = 7;
  const collectDevcontainers = () => shared("agent-usage.collectDevcontainers") !== false;
- const SETTINGS_MOD = "powertools-settings";
- const SPINNER = "mods/workspace-chrome/spinner.svg";
-@@ -534,7 +534,7 @@
+ // Which models are other, and what they cost, by the person's say in Power Tools Settings
+ // (model-rules.js).
+@@ -561,7 +561,7 @@
      return colors;
    }
  
@@ -353,7 +350,7 @@ diff -ru a/main.js b/main.js
  
    // The project shown brighter than the rest: the one under the pointer, else the filter.
    lit() { return this.hoverProject ?? this.filter; }
-@@ -543,7 +543,7 @@
+@@ -570,7 +570,7 @@
    isLit(key) {
      const hl = this.lit();
      if (!hl) return true;
@@ -362,7 +359,7 @@ diff -ru a/main.js b/main.js
      return key === hl;
    }
  
-@@ -565,6 +565,7 @@
+@@ -592,6 +592,7 @@
    flipNames() { setShared("names.hidden", !this.hidden()); }
    name(key) {
      if (key === SCRATCH_KEY) return "Other folders";
@@ -370,7 +367,7 @@ diff -ru a/main.js b/main.js
      const real = this.snap?.projects?.[key]?.name ?? "";
      return this.hidden() ? alias.project(real) : real;
    }
-@@ -791,14 +792,16 @@
+@@ -818,14 +819,16 @@
      let at = 0;
      const segs = [];
      if (r.week && r.view?.pts) {
@@ -389,7 +386,7 @@ diff -ru a/main.js b/main.js
      } else segs.push([undefined, b.pct]);
      segs.forEach(([k, v], i) => {
        const w0 = x(at), w1 = x(at + v);
-@@ -1079,11 +1082,11 @@
+@@ -1106,11 +1109,11 @@
      }
      // Used so far, by project, then its edge; the even pace; the projection and a burst. Quieter
      // than the rulers.
@@ -403,7 +400,7 @@ diff -ru a/main.js b/main.js
        const fill = Background.solid(lit ? own : t.dim).opacity(lit ? (key ? 0.55 : 0.4) : 0.15);
        box.child(full(band, fill));
      });
-@@ -1183,12 +1186,13 @@
+@@ -1210,12 +1213,13 @@
        .child(div().text_size(BODY).font_semibold().child("Burning now"))
        .child(div().text_size(LABEL).text_color(t.dim).child("last hour"))
        .child(div().flex_1());
@@ -420,7 +417,7 @@ diff -ru a/main.js b/main.js
      }
      el.child(head);
      const recent = this.snap.recent;
-@@ -1199,10 +1203,10 @@
+@@ -1226,10 +1230,10 @@
    // Percent of a limit an hour for what its agent spent in the last hour, by the week's own rate.
    perHour(agent, x) {
      const w = this.snap.weeks?.[agent];
@@ -435,10 +432,9 @@ diff -ru a/main.js b/main.js
    }
  
    // An agent's projects that spent most in the last hour, with its Herdr agents working in them.
-diff -ru a/reduce.js b/reduce.js
---- a/reduce.js	2026-12-07 11:27:08
-+++ b/reduce.js	2026-12-07 11:27:08
-@@ -38,6 +38,16 @@
+--- a/reduce.js	2026-12-09 10:40:08
++++ b/reduce.js	2026-12-09 10:40:08
+@@ -48,6 +48,16 @@
  // Folders whose projects are summed as one row.
  const SCRATCH = ["/private/tmp/", "/private/var/", "/tmp/", "/var/folders/"];
  export const SCRATCH_KEY = "scratch";
@@ -452,13 +448,15 @@ diff -ru a/reduce.js b/reduce.js
 +// local rate by at least this many: the local rate itself varies from stretch to stretch, so
 +// only a clear excess is someone else's.
 +const UNKNOWN_LEAST = 2;
- 
- export const RANGES = [
-   { id: "day", label: "24 hours", title: "Last 24 hours", before: "the day before", empty: "Nothing ran in the last 24 hours." },
-@@ -295,6 +305,33 @@
+ // The `box` of a machine's plugin eval runs in Machines: listed under it as a container is. No
+ // container's name has a NUL.
+ export const EVAL_BOX = "\u0000evals";
+@@ -357,8 +367,35 @@
+   const m = new Map();
+   for (const r of rows) { const v = w(r); if (v > 0) m.set(r.p, (m.get(r.p) ?? 0) + v); }
    return [...m].sort((a, b) => b[1] - a[1]);
- }
- 
++}
++
 +// The curve's points [t, v, weight so far] cut into stretches of RATE_RISE points or more, a
 +// restart cutting one off: [{ from, to (times), v0 (the reading at from), rise, weight }].
 +function stretches(pts) {
@@ -473,8 +471,8 @@ diff -ru a/reduce.js b/reduce.js
 +  }
 +  if (s && s.weight > 0) out.push(s);
 +  return out;
-+}
-+
+ }
+ 
 +// Points of the limit per unit of local weight: the median of the stretches' rates, each counted
 +// by its local weight, so the stretches where no one else ran set it as long as they hold most of
 +// the local weight. null without local weight.
@@ -489,7 +487,7 @@ diff -ru a/reduce.js b/reduce.js
  // One agent's weekly limit (`agent`: "claude" or "codex"), at `now`.
  export function weekView(data, now, agent = "claude") {
    const lim = agent === "codex" ? data.codex : data.claude;
-@@ -355,41 +392,51 @@
+@@ -419,41 +456,51 @@
      if (fall && pv < last[1] && t - 1 > last[0]) pts.push([t - 1, last[1], costAt(t - 1)]);
      pts.push([t, pv, costAt(t)]);
    }
@@ -536,13 +534,14 @@ diff -ru a/reduce.js b/reduce.js
      const rise = Math.max(0, V[i + 1] - V[i]);
      const sum = C[i + 1] - C[i];
 -    for (let b = 0; b < bands; b++) run[b] += sum > 0 ? rise * per[b][i] / sum : b === bands - 1 ? rise : 0;
+-    let acc = 0;
+-    for (let b = 0; b < bands; b++) { acc += run[b]; tops[b].push(round2(acc)); }
 +    const u1 = unknownAt(i + 1);
 +    const u = Math.min(rise, Math.max(0, u1 - u0));
 +    u0 = u1;
 +    for (let b = 0; b < bands; b++) run[b] += sum > 0 ? (rise - u) * per[b][i] / sum : b === bands - 1 ? rise - u : 0;
 +    run[bands] += u;
-     let acc = 0;
--    for (let b = 0; b < bands; b++) { acc += run[b]; tops[b].push(round2(acc)); }
++    let acc = 0;
 +    for (let b = 0; b <= bands; b++) { acc += run[b]; tops[b].push(round2(acc)); }
    }
 -  // Each band's points of the limit so far: its share of the week's weight times the reading;
@@ -562,7 +561,7 @@ diff -ru a/reduce.js b/reduce.js
    const p = pace(week.pct, end, now);
    const v = p ? verdict(p) : null;
    const even = bends(start, end).map((t) => [t, evenAt(start, end, t)]);
-@@ -405,7 +452,7 @@
+@@ -469,7 +516,7 @@
    return {
      agent, none: false, start, end, now: upto, pct: week.pct, at: lim.at, fiveHour: lim.fiveHour ?? null,
      samples, pace: p, verdict: v, burst: burn(week, lim.at, now), top, times, tops, even, projection,
@@ -571,10 +570,9 @@ diff -ru a/reduce.js b/reduce.js
      readings: pts.slice(1).map(([t, v]) => [t, v]),
    };
  }
-diff -ru a/reduce.test.mjs b/reduce.test.mjs
---- a/reduce.test.mjs	2026-12-07 11:27:08
-+++ b/reduce.test.mjs	2026-12-07 11:27:08
-@@ -224,7 +224,11 @@
+--- a/reduce.test.mjs	2026-12-09 10:40:08
++++ b/reduce.test.mjs	2026-12-09 10:40:08
+@@ -254,7 +254,11 @@
    assert.equal(used(at2), 30); // all of the first day's cost is the rise to the reading
    assert.equal(w.tops[w.tops.length - 1].at(-1), 40);
    assert.deepEqual(w.readings.map((r) => r[1]), [30, 40]);
@@ -587,7 +585,7 @@ diff -ru a/reduce.test.mjs b/reduce.test.mjs
    // Without readings: as before, the cost scaled to today's reading.
    const plain = weekView(prepare([{ machine: null, doc: { ...here, rows } }], now), now);
    assert.equal(plain.tops[plain.tops.length - 1].at(-1), 40);
-@@ -243,7 +247,7 @@
+@@ -273,7 +277,7 @@
    assert.deepEqual(w.readings.map((r) => r[1]), [30, 30, 10, 35]);
    // The bands still add up to the curve: none is above it, none under zero.
    for (const band of w.tops) band.forEach((v, i) => assert.ok(v >= 0 && v <= top[i] + 1e-9, `band ${v} at ${i}`));
@@ -596,7 +594,7 @@ diff -ru a/reduce.test.mjs b/reduce.test.mjs
    // Without the restart, the same trail only rises: the lower reading is a stale one.
    const flat = weekView(prepare([{ machine: null, doc: { ...here, rows, limits: { ...here.limits, claude: { ...claude, week: { ...claude.week, restarts: [] } } } } }], now), now);
    assert.equal(flat.readings.every((r, i, a) => i === 0 || r[1] >= a[i - 1][1]), true);
-@@ -318,6 +322,7 @@
+@@ -348,6 +352,7 @@
    assert.equal(w.none, false);
    assert.deepEqual(w.top, ['\n/fixtures/u/c', '\n/fixtures/u/d']); // by estimated cost, not tokens
    assert.deepEqual(w.pts.map((x) => x[1]), [2.4, 0.6]);
