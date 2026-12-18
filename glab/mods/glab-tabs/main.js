@@ -1,6 +1,6 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr";
+import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, nextCommand, focused } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -49,6 +49,23 @@ function savedPanels() {
   return {};
 }
 
+// Ctrl+hjkl: Neovim gets the key, so smart-splits.nvim moves between its own
+// splits and comes back with pane.go at the edge (~/.config/nvim/lua/plugins/custom.lua);
+// in any other program the key moves to the neighboring pane.
+const NAV = {
+  "nav-left": { direction: "left", key: "ctrl-h" },
+  "nav-down": { direction: "down", key: "ctrl-j" },
+  "nav-up": { direction: "up", key: "ctrl-k" },
+  "nav-right": { direction: "right", key: "ctrl-l" },
+};
+
+function navigate({ direction, key }) {
+  const pane = focused()?.pane;
+  const program = panes().find(p => p.pane === pane)?.program?.key;
+  if (program === "nvim") run("terminal.send_key", { keys: key });
+  else run("pane.go", { direction });
+}
+
 export default class Tabs extends View {
   init(_props, cx) {
     // Opened as the popup listing tabs scrolled out of view.
@@ -63,9 +80,15 @@ export default class Tabs extends View {
     this.shown = [];
     this.widths = new Map();
     this.edges = { left: [], right: [] };
-    // glab: `glab-tabs.mrs` (keys.json, palette) toggles the MR panel. The tab row
-    // is always shown, so it hears the command even while the panel is hidden.
-    cx.spawn(async cx => { for (;;) if ((await nextCommand()) === "mrs") this.togglePanel("glab", cx); });
+    // glab: the tab row is always shown, so it hears key commands even while the
+    // panel is hidden: `glab-tabs.mrs` toggles the MR panel, `glab-tabs.nav-*` is Ctrl+hjkl.
+    cx.spawn(async cx => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "mrs") this.togglePanel("glab", cx);
+        else if (NAV[command]) navigate(NAV[command]);
+      }
+    });
   }
 
   // The scroll position only settles after layout: look once things have moved.

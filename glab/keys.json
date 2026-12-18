@@ -2,5 +2,11 @@
   "global": {
     "cmd-shift-m": "glab-tabs.mrs",
     "cmd-shift-u": "mod.open:agent-usage"
+  },
+  "terminal": {
+    "ctrl-h": "glab-tabs.nav-left",
+    "ctrl-j": "glab-tabs.nav-down",
+    "ctrl-k": "glab-tabs.nav-up",
+    "ctrl-l": "glab-tabs.nav-right"
   }
 }
